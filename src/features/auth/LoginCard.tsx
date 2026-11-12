@@ -12,8 +12,10 @@ import { Alert, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Spin,
 import type { ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { getApiErrorMessage } from '../../api/errors'
+import { PhotoUploadField } from '../../components/common/PhotoUploadField'
 import { useSnackbar } from '../../hooks/useSnackbar'
 import { useAuthStore } from '../../store/authStore'
+import { isValidVolumeLiters, parseVolumeLiters } from '../../utils/volume'
 import type { CourierAccessStatus, CourierTelegramRequestAccessBody } from '../../types/models'
 import { useState } from 'react'
 
@@ -30,8 +32,26 @@ const DOCUMENT_TYPE_OPTIONS = [
   { value: 'driver_license', label: 'Водительское удостоверение' },
 ]
 
-type AccessRequestFormValues = Omit<CourierTelegramRequestAccessBody, 'extra_data'> & {
+interface AccessRequestPhotos {
+  techPassportPhoto: File | null
+  driverLicensePhoto: File | null
+}
+
+type AccessRequestFormValues = Omit<CourierTelegramRequestAccessBody, 'extra_data' | 'vehicle_volume_liters'> & {
   extra_data?: string
+  vehicle_volume_liters?: string
+}
+
+async function validateVolumeLiters(_: unknown, value: string | undefined): Promise<void> {
+  const raw = (value ?? '').trim()
+  if (!raw) {
+    return
+  }
+
+  const parsed = parseVolumeLiters(raw)
+  if (parsed === null || !isValidVolumeLiters(parsed)) {
+    throw new Error('Объём должен быть числом от 0,1 до 99,9')
+  }
 }
 
 export function LoginCard() {
@@ -84,9 +104,16 @@ export function LoginCard() {
     }
   }
 
-  const handleRequestAccess = async (values: CourierTelegramRequestAccessBody) => {
+  const handleRequestAccess = async (
+    values: CourierTelegramRequestAccessBody,
+    photos: AccessRequestPhotos,
+  ) => {
     try {
-      await requestAccess(values)
+      await requestAccess({
+        body: values,
+        tech_passport_photo: photos.techPassportPhoto,
+        driver_license_photo: photos.driverLicensePhoto,
+      })
       message.success('Заявка отправлена')
     } catch (error) {
       showError(getApiErrorMessage(error, 'Проверьте данные и попробуйте еще раз.'), {
@@ -213,6 +240,11 @@ export function LoginCard() {
             vehicle_year: accessRequest?.vehicle_year ?? undefined,
             vehicle_color: accessRequest?.vehicle_color ?? '',
             vehicle_plate: accessRequest?.vehicle_plate ?? '',
+            vehicle_volume_liters:
+              accessRequest?.vehicle_volume_liters !== null &&
+              accessRequest?.vehicle_volume_liters !== undefined
+                ? String(accessRequest.vehicle_volume_liters).replace('.', ',')
+                : '',
             driver_license_number: accessRequest?.driver_license_number ?? '',
             driver_license_categories: accessRequest?.driver_license_categories ?? '',
             document_type: accessRequest?.document_type ?? undefined,
@@ -225,6 +257,8 @@ export function LoginCard() {
             comment: accessRequest?.comment ?? '',
             extra_data: formatExtraData(accessRequest?.extra_data),
           }}
+          hasTechPassportPhoto={accessRequest?.has_tech_passport_photo ?? false}
+          hasDriverLicensePhoto={accessRequest?.has_driver_license_photo ?? false}
           onSubmit={handleRequestAccess}
         />
       ) : null}
@@ -391,12 +425,27 @@ interface AccessRequestFormProps {
   isLoading: boolean
   rejectedReason?: string | null
   initialValues: AccessRequestFormValues
-  onSubmit: (values: CourierTelegramRequestAccessBody) => Promise<void>
+  hasTechPassportPhoto: boolean
+  hasDriverLicensePhoto: boolean
+  onSubmit: (values: CourierTelegramRequestAccessBody, photos: AccessRequestPhotos) => Promise<void>
 }
 
-function AccessRequestForm({ isLoading, rejectedReason, initialValues, onSubmit }: AccessRequestFormProps) {
+function AccessRequestForm({
+  isLoading,
+  rejectedReason,
+  initialValues,
+  hasTechPassportPhoto,
+  hasDriverLicensePhoto,
+  onSubmit,
+}: AccessRequestFormProps) {
+  const [techPassportPhoto, setTechPassportPhoto] = useState<File | null>(null)
+  const [driverLicensePhoto, setDriverLicensePhoto] = useState<File | null>(null)
+
   const handleFinish = async (values: AccessRequestFormValues) => {
-    await onSubmit(normalizeAccessRequestValues(values))
+    await onSubmit(normalizeAccessRequestValues(values), {
+      techPassportPhoto,
+      driverLicensePhoto,
+    })
   }
 
   return (
@@ -428,7 +477,10 @@ function AccessRequestForm({ isLoading, rejectedReason, initialValues, onSubmit 
           <Form.Item
             name="full_name"
             label="ФИО"
-            rules={[{ required: true, whitespace: true, message: 'Введите ФИО' }]}
+            rules={[
+              { required: true, whitespace: true, message: 'Введите ФИО' },
+              { min: 2, message: 'ФИО должно быть не короче 2 символов' },
+            ]}
           >
             <Input className="touch-action" autoComplete="name" />
           </Form.Item>
@@ -436,7 +488,11 @@ function AccessRequestForm({ isLoading, rejectedReason, initialValues, onSubmit 
           <Form.Item
             name="phone"
             label="Телефон"
-            rules={[{ required: true, whitespace: true, message: 'Введите телефон' }]}
+            rules={[
+              { required: true, whitespace: true, message: 'Введите телефон' },
+              { min: 5, message: 'Телефон слишком короткий' },
+              { pattern: /\d/, message: 'Телефон должен содержать цифры' },
+            ]}
           >
             <Input className="touch-action" autoComplete="tel" inputMode="tel" placeholder="+77077777777" />
           </Form.Item>
@@ -480,7 +536,12 @@ function AccessRequestForm({ isLoading, rejectedReason, initialValues, onSubmit 
           </Form.Item>
 
           <Form.Item name="vehicle_year" label="Год выпуска">
-            <InputNumber className="touch-action auth-form__number" min={1970} max={2100} inputMode="numeric" />
+            <InputNumber
+              className="touch-action auth-form__number"
+              min={1950}
+              max={new Date().getFullYear() + 1}
+              inputMode="numeric"
+            />
           </Form.Item>
 
           <Form.Item name="vehicle_color" label="Цвет транспорта">
@@ -488,7 +549,15 @@ function AccessRequestForm({ isLoading, rejectedReason, initialValues, onSubmit 
           </Form.Item>
 
           <Form.Item name="vehicle_plate" label="Госномер">
-            <Input className="touch-action" placeholder="123ABC02" />
+            <Input className="touch-action" maxLength={32} placeholder="123ABC02" />
+          </Form.Item>
+
+          <Form.Item
+            name="vehicle_volume_liters"
+            label="Объём кузова, л"
+            rules={[{ validator: validateVolumeLiters }]}
+          >
+            <Input className="touch-action" inputMode="decimal" placeholder="2,5" />
           </Form.Item>
 
           <div className="auth-form__section-title">Документы</div>
@@ -507,6 +576,22 @@ function AccessRequestForm({ isLoading, rejectedReason, initialValues, onSubmit 
           <Form.Item name="document_number" label="Номер документа">
             <Input className="touch-action" />
           </Form.Item>
+
+          <div className="auth-form__section-title">Фото документов</div>
+          <PhotoUploadField
+            label="Техпаспорт"
+            file={techPassportPhoto}
+            hasExisting={hasTechPassportPhoto}
+            onFileChange={setTechPassportPhoto}
+            disabled={isLoading}
+          />
+          <PhotoUploadField
+            label="Водительское удостоверение"
+            file={driverLicensePhoto}
+            hasExisting={hasDriverLicensePhoto}
+            onFileChange={setDriverLicensePhoto}
+            disabled={isLoading}
+          />
 
           <div className="auth-form__section-title">Контакты и график</div>
           <Form.Item name="emergency_contact_name" label="Контакт на экстренный случай">
@@ -530,7 +615,7 @@ function AccessRequestForm({ isLoading, rejectedReason, initialValues, onSubmit 
           </Form.Item>
 
           <Form.Item name="comment" label="Комментарий">
-            <Input.TextArea rows={4} maxLength={300} showCount />
+            <Input.TextArea rows={4} maxLength={1000} showCount />
           </Form.Item>
 
           <Form.Item
@@ -570,6 +655,17 @@ function normalizeAccessRequestValues(values: AccessRequestFormValues): CourierT
 
       if (typeof extraData !== 'undefined') {
         normalized.extra_data = extraData
+      }
+
+      continue
+    }
+
+    // Объём вводится строкой ("2,5") — парсим и проверяем диапазон.
+    if (key === 'vehicle_volume_liters') {
+      const parsed = parseVolumeLiters(value as string | undefined)
+
+      if (parsed !== null) {
+        normalized.vehicle_volume_liters = parsed
       }
 
       continue

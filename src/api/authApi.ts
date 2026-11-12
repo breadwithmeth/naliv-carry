@@ -6,7 +6,7 @@ import type {
   TelegramCourier,
   CourierTelegramAccessData,
   CourierTelegramLoginData,
-  CourierTelegramRequestAccessBody,
+  CourierAccessRequestPayload,
 } from '../types/models'
 import { setCourierToken } from '../utils/tokenStorage'
 import { getTelegramInitData } from '../utils/telegram'
@@ -28,14 +28,53 @@ export async function getCourierAccessStatus(): Promise<CourierTelegramAccessDat
 }
 
 export async function requestCourierAccess(
-  form: CourierTelegramRequestAccessBody,
+  payload: CourierAccessRequestPayload,
 ): Promise<CourierTelegramAccessData> {
+  const initData = await getTelegramInitData()
+  const { body, tech_passport_photo: techPassportPhoto, driver_license_photo: driverLicensePhoto } = payload
+  const hasPhotos = Boolean(techPassportPhoto || driverLicensePhoto)
+
+  // multipart нужен только когда есть фото; иначе обычный JSON.
+  if (!hasPhotos) {
+    const response = await apiClient.post<ApiResponse<CourierTelegramAccessData>>(
+      '/courier/auth/telegram/request-access',
+      {
+        initData,
+        ...body,
+      },
+    )
+
+    return unwrapApiResponse(response.data)
+  }
+
+  const formData = new FormData()
+  formData.append('initData', initData)
+
+  for (const [key, value] of Object.entries(body)) {
+    if (value === undefined || value === null) {
+      continue
+    }
+    // Спека гарантирует для multipart только truthy-варианты ("true", "1", "да"),
+    // поэтому false не отправляем вовсе: JSON-ветка по-прежнему передаёт его явно.
+    if (typeof value === 'boolean' && !value) {
+      continue
+    }
+    formData.append(key, typeof value === 'object' ? JSON.stringify(value) : String(value))
+  }
+
+  if (techPassportPhoto) {
+    formData.append('tech_passport_photo', techPassportPhoto)
+  }
+  if (driverLicensePhoto) {
+    formData.append('driver_license_photo', driverLicensePhoto)
+  }
+
+  // Content-Type не ставим — браузер сам добавит boundary.
+  // Загрузка фото на мобильном интернете может длиться дольше общего таймаута.
   const response = await apiClient.post<ApiResponse<CourierTelegramAccessData>>(
     '/courier/auth/telegram/request-access',
-    {
-      initData: await getTelegramInitData(),
-      ...form,
-    },
+    formData,
+    { timeout: 60000 },
   )
 
   return unwrapApiResponse(response.data)

@@ -10,9 +10,9 @@ import {
 import type {
   AuthUser,
   CourierAccessRequest,
+  CourierAccessRequestPayload,
   CourierAccessStatus,
   CourierEmployee,
-  CourierTelegramRequestAccessBody,
   TelegramCourier,
   CourierTelegramLoginData,
 } from '../types/models'
@@ -33,7 +33,7 @@ interface AuthState {
   login: () => Promise<void>
   loginByToken: (token: string) => Promise<void>
   loginByUrlToken: () => Promise<void>
-  requestAccess: (form: CourierTelegramRequestAccessBody) => Promise<void>
+  requestAccess: (payload: CourierAccessRequestPayload) => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -255,10 +255,10 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({ isLoading: false })
     }
   },
-  requestAccess: async (form) => {
+  requestAccess: async (payload) => {
     set({ isLoading: true, authError: null })
     try {
-      const statusData = await requestCourierAccess(form)
+      const statusData = await requestCourierAccess(payload)
       clearCourierToken()
       set({
         user: null,

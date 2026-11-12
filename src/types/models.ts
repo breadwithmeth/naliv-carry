@@ -116,6 +116,7 @@ export interface CourierAccessRequest {
   vehicle_year?: number | null
   vehicle_color?: string | null
   vehicle_plate?: string | null
+  vehicle_volume_liters?: number | null
   driver_license_number?: string | null
   driver_license_categories?: string | null
   document_type?: string | null
@@ -127,8 +128,11 @@ export interface CourierAccessRequest {
   availability?: string | null
   comment?: string | null
   extra_data?: JsonValue | null
+  has_tech_passport_photo?: boolean
+  has_driver_license_photo?: boolean
   status: CourierAccessStatus
   rejection_reason?: string | null
+  reviewed_at?: string | null
   created_at: string
 }
 
@@ -161,6 +165,7 @@ export interface CourierTelegramRequestAccessBody {
   vehicle_year?: number
   vehicle_color?: string
   vehicle_plate?: string
+  vehicle_volume_liters?: number
   driver_license_number?: string
   driver_license_categories?: string
   document_type?: string
@@ -172,6 +177,12 @@ export interface CourierTelegramRequestAccessBody {
   availability?: string
   comment?: string
   extra_data?: JsonValue
+}
+
+export interface CourierAccessRequestPayload {
+  body: CourierTelegramRequestAccessBody
+  tech_passport_photo?: File | null
+  driver_license_photo?: File | null
 }
 
 export interface CourierTelegramLoginData {
@@ -225,6 +236,40 @@ export interface CourierEmployee {
 
 export interface CourierProfileData {
   employee: CourierEmployee
+}
+
+export interface CourierProfileCity {
+  city_id: number
+  name: string
+}
+
+/** Профиль из /courier/profile (GET отдаёт текущий, PATCH — обновлённый). */
+export interface CourierProfileInfo {
+  employee_id: number
+  city: CourierProfileCity | null
+  vehicle_plate: string | null
+  vehicle_volume_liters: number | null
+  tech_passport_photo_url: string | null
+  driver_license_photo_url: string | null
+  last_line_at: string | null
+  is_actual: boolean
+  days_inactive?: number
+  active_days_threshold?: number
+  created_at?: string
+  updated_at?: string
+}
+
+/**
+ * Частичное обновление профиля: передаются только изменённые поля.
+ * `null` у city_id / vehicle_plate / vehicle_volume_liters отвязывает или очищает поле.
+ * Фото передаётся только файлом (multipart), удалить существующее нельзя — только перезаписать.
+ */
+export interface CourierProfileUpdatePayload {
+  city_id?: number | null
+  vehicle_plate?: string | null
+  vehicle_volume_liters?: number | null
+  tech_passport_photo?: File
+  driver_license_photo?: File
 }
 
 export interface City {

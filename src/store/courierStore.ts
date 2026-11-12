@@ -1,16 +1,34 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { getCities, getCourierLocation, getCourierProfile, saveCourierLocation } from '../api/courierApi'
-import type { City, CourierEmployee, CourierLocation } from '../types/models'
+import {
+  getCities,
+  getCourierLocation,
+  getCourierProfile,
+  getCourierProfileInfo,
+  saveCourierLocation,
+  updateCourierProfile,
+} from '../api/courierApi'
+import type {
+  City,
+  CourierEmployee,
+  CourierLocation,
+  CourierProfileInfo,
+  CourierProfileUpdatePayload,
+} from '../types/models'
 
 interface CourierState {
   profile: CourierEmployee | null
+  profileInfo: CourierProfileInfo | null
   cities: City[]
   location: CourierLocation | null
   selectedCityId: number | null
   isLoadingProfile: boolean
+  isLoadingProfileInfo: boolean
+  isSavingProfile: boolean
   isLoadingLocation: boolean
   loadProfile: () => Promise<void>
+  loadProfileInfo: () => Promise<void>
+  updateProfile: (payload: CourierProfileUpdatePayload) => Promise<void>
   loadCities: () => Promise<void>
   loadLocation: () => Promise<void>
   saveLocation: (lat: number, lon: number) => Promise<void>
@@ -21,10 +39,13 @@ export const useCourierStore = create<CourierState>()(
   persist(
     (set, get) => ({
       profile: null,
+      profileInfo: null,
       cities: [],
       location: null,
       selectedCityId: null,
       isLoadingProfile: false,
+      isLoadingProfileInfo: false,
+      isSavingProfile: false,
       isLoadingLocation: false,
       setSelectedCityId: (cityId: number) => set({ selectedCityId: cityId }),
       loadProfile: async () => {
@@ -34,6 +55,24 @@ export const useCourierStore = create<CourierState>()(
           set({ profile: data.employee })
         } finally {
           set({ isLoadingProfile: false })
+        }
+      },
+      loadProfileInfo: async () => {
+        set({ isLoadingProfileInfo: true })
+        try {
+          const profileInfo = await getCourierProfileInfo()
+          set({ profileInfo })
+        } finally {
+          set({ isLoadingProfileInfo: false })
+        }
+      },
+      updateProfile: async (payload) => {
+        set({ isSavingProfile: true })
+        try {
+          const profileInfo = await updateCourierProfile(payload)
+          set({ profileInfo })
+        } finally {
+          set({ isSavingProfile: false })
         }
       },
       loadCities: async () => {

@@ -513,6 +513,93 @@ a {
   flex: 0 0 auto;
 }
 
+.profile-photo {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  background: var(--app-muted-2);
+  color: var(--app-subtle-text);
+  font-size: 20px;
+}
+
+.profile-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 0;
+  border-top: 1px solid var(--app-border);
+}
+
+.photo-field__label {
+  color: var(--app-subtle-text);
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.photo-field__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.photo-field__thumb {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border: 1px dashed var(--app-border);
+  background: var(--app-muted-2);
+  color: var(--app-subtle-text);
+  font-size: 22px;
+}
+
+.photo-field__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-field__controls {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.photo-field__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  clip: rect(0 0 0 0);
+  overflow: hidden;
+}
+
+.photo-field__hint {
+  color: var(--app-subtle-text);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 .map-frame {
   width: 100%;
   min-height: 330px;
