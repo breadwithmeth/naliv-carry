@@ -78,8 +78,9 @@ VITE_ROUTER_MODE=hash
 | `VITE_ROUTER_MODE` | `browser` | `browser` — History API (нужен SPA fallback), `hash` — `/#/route`. |
 
 `.dockerignore` исключает `.env*`, поэтому Docker-образ собирается с дефолтами (`/api`, `browser`).
-Для ручной сборки `dist/` под прод создайте локальный `.env` (например, `VITE_API_URL=https://njt25.naliv.kz/api`,
-`VITE_ROUTER_MODE=hash`) — в git он не попадёт.
+Для ручной сборки `dist/` под прод (`npm run build`) значения лежат в `.env.production`
+(`VITE_API_URL=https://njt25.naliv.kz/api`, `VITE_ROUTER_MODE=hash`) — секретов там нет.
+Локальный `.env` / `.env.local` перекрывает их и в git не попадает.
 
 Переменные `VITE_KEYCLOAK_*` и `VITE_WEBRTC_*` больше не используются и удалены.
 
