@@ -339,6 +339,8 @@ export interface CourierShift {
   startedAt: string
   endedAt: string | null
   status: ShiftStatus
+  /** Когда активная смена закроется автоматически (лимит длительности на бэкенде) */
+  expiresAt?: string | null
 }
 
 export interface ShiftActionData {

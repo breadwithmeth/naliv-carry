@@ -165,6 +165,8 @@ interface BackendShift {
   endedAt?: string | null
   ended_at?: string | null
   status?: string
+  expiresAt?: string | null
+  expires_at?: string | null
 }
 
 function normalizeShift(shift: BackendShift): CourierShift {
@@ -179,6 +181,7 @@ function normalizeShift(shift: BackendShift): CourierShift {
     startedAt: shift.startedAt ?? shift.started_at ?? '',
     endedAt: shift.endedAt ?? shift.ended_at ?? null,
     status: shift.status === 'ACTIVE' ? 'ACTIVE' : 'CLOSED',
+    expiresAt: shift.expiresAt ?? shift.expires_at ?? null,
   }
 }
 

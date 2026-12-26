@@ -92,6 +92,24 @@ export function ShiftsPage() {
       })
   }, [calculateShiftDeliveries, loadShifts, showError])
 
+  // Бэкенд закрывает смену по лимиту длительности: в этот момент обновляем экран.
+  const activeShiftExpiresAt = activeShift?.expiresAt ?? null
+  useEffect(() => {
+    const expiresMs = getDateTimeMs(activeShiftExpiresAt)
+    if (expiresMs === null) {
+      return undefined
+    }
+
+    const delayMs = Math.max(expiresMs - Date.now(), 0) + 5000
+    const timer = window.setTimeout(() => {
+      loadShifts()
+        .then(() => calculateShiftDeliveries())
+        .catch(() => undefined)
+    }, delayMs)
+
+    return () => window.clearTimeout(timer)
+  }, [activeShiftExpiresAt, calculateShiftDeliveries, loadShifts])
+
   const handleOpenShift = async (): Promise<void> => {
     try {
       await openShift()
@@ -124,7 +142,9 @@ export function ShiftsPage() {
         <h1 className="page-title">Смена</h1>
         <p className="page-sub num">
           {activeShift
-            ? `${formatLocalDateTime(activeShift.startedAt)} · идёт сейчас`
+            ? `${formatLocalDateTime(activeShift.startedAt)} · идёт сейчас${
+                activeShift.expiresAt ? ` · закроется в ${formatLocalTime(activeShift.expiresAt)}` : ''
+              }`
             : 'Смена закрыта — откройте её перед первой доставкой'}
         </p>
         <div className="hero-actions">
