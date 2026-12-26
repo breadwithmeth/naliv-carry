@@ -1,13 +1,16 @@
-import { CarOutlined, CopyOutlined, EditOutlined, LogoutOutlined, PictureOutlined, UserOutlined } from '@ant-design/icons'
+import { CopyOutlined, EditOutlined, LogoutOutlined, PictureOutlined } from '@ant-design/icons'
 import { Button, Form, Input, Select, Space, Spin, message } from 'antd'
 import { useEffect, useState, type ReactNode } from 'react'
 import { PhotoUploadField } from '../components/common/PhotoUploadField'
+import { ThemeToggle } from '../components/common/ThemeToggle'
 import { getApiErrorMessage } from '../api/errors'
 import { fetchCourierProfilePhoto } from '../api/courierApi'
 import { useSnackbar } from '../hooks/useSnackbar'
 import { useAuthStore } from '../store/authStore'
 import { useCourierStore } from '../store/courierStore'
-import { useSessionStore } from '../store/sessionStore'
+import { useSessionStore, type LocationTrackingState, type RealtimeState } from '../store/sessionStore'
+import { formatLocalTime } from '../utils/dateTime'
+import { isTelegramMiniApp } from '../utils/telegram'
 import { formatVolumeLiters, isValidVolumeLiters, parseVolumeLiters } from '../utils/volume'
 import type { CourierProfileUpdatePayload } from '../types/models'
 
@@ -29,6 +32,22 @@ async function validateVolumeLiters(_: unknown, value: string | undefined): Prom
   }
 }
 
+const TRACKING_LABELS: Record<LocationTrackingState, string> = {
+  off: 'Не отправляется (нет смены и доставок)',
+  active: 'Отправляется автоматически',
+  paused: 'Пауза — приложение свёрнуто',
+  denied: 'Доступ запрещён',
+  unsupported: 'Не поддерживается устройством',
+}
+
+const REALTIME_LABELS: Record<RealtimeState, string> = {
+  idle: 'Не подключено',
+  connecting: 'Подключение…',
+  open: 'В реальном времени',
+  reconnecting: 'Переподключение (обновляем раз в 30 с)',
+  unavailable: 'Обновляем раз в 30 с',
+}
+
 export function ProfilePage() {
   const user = useAuthStore((state) => state.user)
   const logout = useAuthStore((state) => state.logout)
@@ -44,6 +63,9 @@ export function ProfilePage() {
 
   const deviceInfo = useSessionStore((state) => state.deviceInfo)
   const hydrateDeviceInfo = useSessionStore((state) => state.hydrateDeviceInfo)
+  const trackingState = useSessionStore((state) => state.locationTrackingState)
+  const lastLocationSentAt = useSessionStore((state) => state.lastLocationSentAt)
+  const realtimeState = useSessionStore((state) => state.realtimeState)
   const { showError } = useSnackbar()
 
   const [isEditing, setIsEditing] = useState(false)
@@ -159,20 +181,17 @@ export function ProfilePage() {
   return (
     <div className="screen">
       <section className="screen-hero screen-hero--compact">
-        <span className="eyebrow">Профиль</span>
-        <h1 className="screen-title screen-title--sm">{profile?.name ?? user?.name ?? 'Курьер'}</h1>
-        <p className="screen-copy">{profile?.login ?? user?.phoneOrEmail ?? 'Данные загружаются'}</p>
+        <span className="label">Профиль</span>
+        <h1 className="page-title">{profile?.name ?? user?.name ?? 'Курьер'}</h1>
+        <p className="page-sub num">{profile?.login ?? user?.phoneOrEmail ?? 'Данные загружаются'}</p>
       </section>
 
       <section className="panel">
         <div className="panel__body">
-          <Space align="center" size={12}>
-            <UserOutlined style={{ fontSize: 28, color: 'var(--app-accent)' }} />
-            <div>
-              <h2 className="panel__title">Рабочие данные</h2>
-              <p className="panel__text">Покажите ID диспетчеру, если он нужен для проверки.</p>
-            </div>
-          </Space>
+          <div>
+            <h2 className="panel__title">Рабочие данные</h2>
+            <p className="panel__text">Покажите ID диспетчеру, если он нужен для проверки.</p>
+          </div>
 
           <ProfileField label="ID курьера" value={workforceId}>
             <Button
@@ -187,19 +206,26 @@ export function ProfilePage() {
           <ProfileField label="Доступ" value={profile?.access_level ?? '-'} />
           <ProfileField label="Telegram" value={profile?.telegram_username ? `@${profile.telegram_username}` : '-'} />
           <ProfileField label="Устройство" value={deviceInfo} />
+          <ProfileField
+            label="Геопозиция"
+            value={`${TRACKING_LABELS[trackingState]}${lastLocationSentAt ? ` · отправлена в ${formatLocalTime(lastLocationSentAt)}` : ''}`}
+          />
+          <ProfileField label="Обновления заказов" value={REALTIME_LABELS[realtimeState]} />
+          <p className="panel__text">
+            {isTelegramMiniApp()
+              ? 'В Telegram геопозиция отправляется только пока мини-приложение открыто. В фоне её передаёт приложение Traccar — не выключайте его во время смены.'
+              : 'Геопозиция отправляется автоматически во время смены, пока приложение открыто. В фоне её передаёт приложение Traccar.'}
+          </p>
         </div>
       </section>
 
       {profileInfo ? (
         <section className="panel">
           <div className="panel__body">
-            <Space align="center" size={12}>
-              <CarOutlined style={{ fontSize: 28, color: 'var(--app-accent)' }} />
-              <div>
-                <h2 className="panel__title">Транспорт и документы</h2>
-                <p className="panel__text">Город и данные машины видит диспетчер при распределении заказов.</p>
-              </div>
-            </Space>
+            <div>
+              <h2 className="panel__title">Транспорт и документы</h2>
+              <p className="panel__text">Город и данные машины видит диспетчер при распределении заказов.</p>
+            </div>
 
             <ProfileField label="Город" value={profileInfo.city?.name ?? '—'} />
             <ProfileField label="Госномер" value={profileInfo.vehicle_plate || '—'} />
@@ -248,10 +274,7 @@ export function ProfilePage() {
       {isEditing && profileInfo && editInitialValues ? (
         <section className="panel">
           <div className="panel__body">
-            <Space align="center" size={12}>
-              <EditOutlined style={{ fontSize: 24, color: 'var(--app-accent)' }} />
-              <h2 className="panel__title">Редактирование профиля</h2>
-            </Space>
+            <h2 className="panel__title">Редактирование профиля</h2>
 
             <Form<ProfileEditFormValues>
               layout="vertical"
@@ -315,6 +338,13 @@ export function ProfilePage() {
           </div>
         </section>
       ) : null}
+
+      <section className="panel">
+        <div className="panel__body">
+          <h2 className="panel__title">Оформление</h2>
+          <ThemeToggle />
+        </div>
+      </section>
 
       <Button
         className="touch-action danger-action"

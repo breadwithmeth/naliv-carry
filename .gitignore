@@ -22,5 +22,8 @@ dist-ssr
 *.sln
 *.sw?
 
+# Env files (local secrets). Commit only .env.example.
 .env
-.env
+.env.*
+!.env.example
+!.env.production

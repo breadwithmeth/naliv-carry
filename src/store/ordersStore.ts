@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware'
 import {
   cancelOrderClientRejected,
   cancelOrderUnder21,
+  confirmDeliveryCode,
   deliverOrder,
   getAvailableOrders,
   getDeliveredOrders,
@@ -12,7 +13,8 @@ import {
   takeOrder,
   updateOrderStatus,
 } from '../api/ordersApi'
-import type { DeliveryStatus, Order, ReleaseOrderBody } from '../types/models'
+import { isRetryableRequestError } from '../api/errors'
+import type { CancelOrderData, DeliveryStatus, Order, OrderActionResult, ReleaseOrderBody } from '../types/models'
 import { enqueueStatusUpdate } from '../utils/offlineQueue'
 
 type OrdersViewMode = 'my' | 'available' | 'delivered'
@@ -42,9 +44,16 @@ interface OrdersState {
     limit?: number
   }) => Promise<void>
   fetchOrderById: (orderId: string) => Promise<Order | null>
+  /** Фоновое обновление «моих доставок» (SSE/поллинг): без спиннера и без смены mode. */
+  refreshMyOrders: () => Promise<void>
+  /** Фоновое обновление доступных заказов города: без спиннера и без смены mode. */
+  refreshAvailableOrders: (cityId: number) => Promise<void>
   updateStatus: (orderId: string, status: DeliveryStatus) => Promise<void>
-  takeOrder: (orderId: string) => Promise<void>
-  deliverOrder: (orderId: string) => Promise<void>
+  takeOrder: (orderId: string) => Promise<OrderActionResult>
+  deliverOrder: (orderId: string) => Promise<OrderActionResult>
+  confirmDeliveryCode: (orderId: string, code: string) => Promise<OrderActionResult>
+  /** Пометить заказ доставленным в списках и в открытом заказе. */
+  markOrderDelivered: (orderId: string) => void
   cancelOrderUnder21: (orderId: string) => Promise<string>
   cancelOrderClientRejected: (orderId: string) => Promise<string>
   releaseOrder: (orderId: string, payload: ReleaseOrderBody) => Promise<string>
@@ -81,6 +90,7 @@ function patchCanceledOrder(
   statusCode: number,
   statusName: string,
   timestamp: string,
+  appendHistory = true,
 ): Order {
   return {
     ...order,
@@ -88,16 +98,40 @@ function patchCanceledOrder(
     statusCode,
     statusName,
     updatedAt: timestamp,
-    statusHistory: [
-      ...(order.statusHistory ?? []),
-      {
-        status: statusCode,
-        statusName,
-        timestamp,
-      },
-    ],
+    statusHistory: appendHistory
+      ? [
+          ...(order.statusHistory ?? []),
+          {
+            status: statusCode,
+            statusName,
+            timestamp,
+          },
+        ]
+      : order.statusHistory,
   }
 }
+
+const CANCELED_STATUS_FALLBACK_NAMES: Record<'canceled_under_21' | 'canceled_client_rejected', string> = {
+  canceled_under_21: 'Отменён: нет 21 года',
+  canceled_client_rejected: 'Отменён: клиент отказался',
+}
+
+/** Идемпотентный ответ (already_canceled) содержит только new_status.status — дополняем поля. */
+function resolveCanceledStatus(
+  data: CancelOrderData | undefined,
+  status: 'canceled_under_21' | 'canceled_client_rejected',
+  fallbackCode: number,
+): { statusCode: number; statusName: string; timestamp: string; alreadyCanceled: boolean } {
+  return {
+    statusCode: data?.new_status?.status ?? fallbackCode,
+    statusName: data?.new_status?.status_name ?? CANCELED_STATUS_FALLBACK_NAMES[status],
+    timestamp: data?.new_status?.timestamp ?? new Date().toISOString(),
+    alreadyCanceled: data?.already_canceled === true,
+  }
+}
+
+let refreshMyOrdersInFlight: Promise<void> | null = null
+let refreshAvailableInFlight: Promise<void> | null = null
 
 function patchCanceledOrders(
   orders: Order[],
@@ -106,15 +140,18 @@ function patchCanceledOrders(
   statusCode: number,
   statusName: string,
   timestamp: string,
+  appendHistory = true,
 ): Order[] {
   return orders.map((order) =>
-    order.id === orderId ? patchCanceledOrder(order, status, statusCode, statusName, timestamp) : order,
+    order.id === orderId
+      ? patchCanceledOrder(order, status, statusCode, statusName, timestamp, appendHistory)
+      : order,
   )
 }
 
 export const useOrdersStore = create<OrdersState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       orders: [],
       availableOrders: [],
       deliveredOrders: [],
@@ -197,6 +234,58 @@ export const useOrdersStore = create<OrdersState>()(
           return null
         }
       },
+      refreshMyOrders: () => {
+        if (refreshMyOrdersInFlight) {
+          return refreshMyOrdersInFlight
+        }
+
+        refreshMyOrdersInFlight = (async () => {
+          try {
+            const response = await getOrders(1, 20)
+            const isMyMode = get().mode === 'my'
+            set({
+              orders: response.orders,
+              ...(isMyMode
+                ? {
+                    page: response.pagination.page,
+                    limit: response.pagination.limit,
+                    total: response.pagination.total,
+                  }
+                : {}),
+            })
+          } finally {
+            refreshMyOrdersInFlight = null
+          }
+        })()
+
+        return refreshMyOrdersInFlight
+      },
+      refreshAvailableOrders: (cityId: number) => {
+        if (refreshAvailableInFlight) {
+          return refreshAvailableInFlight
+        }
+
+        refreshAvailableInFlight = (async () => {
+          try {
+            const response = await getAvailableOrders(cityId, 1, 20)
+            const isAvailableMode = get().mode === 'available'
+            set({
+              availableOrders: response.orders,
+              ...(isAvailableMode
+                ? {
+                    page: response.pagination.page,
+                    limit: response.pagination.limit,
+                    total: response.pagination.total,
+                  }
+                : {}),
+            })
+          } finally {
+            refreshAvailableInFlight = null
+          }
+        })()
+
+        return refreshAvailableInFlight
+      },
       updateStatus: async (orderId: string, status: DeliveryStatus) => {
         set((state) => ({
           orders: patchOrderStatus(normalizeOrders(state.orders), orderId, status),
@@ -209,8 +298,19 @@ export const useOrdersStore = create<OrdersState>()(
         }))
 
         try {
+          // already_* ответы — обычный успех, оптимистичный статус уже применён.
           await updateOrderStatus(orderId, status)
-        } catch {
+        } catch (error) {
+          if (!isRetryableRequestError(error)) {
+            // 4xx (в т.ч. 409) — окончательный отказ: откатываем оптимизм, перечитывая заказы.
+            get()
+              .refreshMyOrders()
+              .catch(() => {
+                // Background refresh is best-effort.
+              })
+            throw error
+          }
+
           enqueueStatusUpdate({
             orderId,
             status,
@@ -220,7 +320,8 @@ export const useOrdersStore = create<OrdersState>()(
         }
       },
       takeOrder: async (orderId: string) => {
-        await takeOrder(orderId)
+        // already_taken (повтор того же курьера) — такой же успех, как обычное взятие.
+        const result = await takeOrder(orderId)
         set((state) => ({
           orders: patchOrderStatus(normalizeOrders(state.orders), orderId, 'on_the_way'),
           availableOrders: normalizeOrders(state.availableOrders).filter((order) => order.id !== orderId),
@@ -229,9 +330,30 @@ export const useOrdersStore = create<OrdersState>()(
               ? { ...state.selectedOrder, status: 'on_the_way', statusCode: 3, statusName: 'Доставляется' }
               : state.selectedOrder,
         }))
+        return result
       },
       deliverOrder: async (orderId: string) => {
-        await deliverOrder(orderId)
+        const result = await deliverOrder(orderId)
+        if (result.awaitingCode) {
+          // Заказ ещё не закрыт: ждём код клиента.
+          set((state) => ({
+            selectedOrder:
+              state.selectedOrder?.id === orderId
+                ? { ...state.selectedOrder, status: 'on_the_way', statusCode: 31, statusName: 'Курьер рядом' }
+                : state.selectedOrder,
+          }))
+          return result
+        }
+        get().markOrderDelivered(orderId)
+        return result
+      },
+      confirmDeliveryCode: async (orderId: string, code: string) => {
+        const result = await confirmDeliveryCode(orderId, code)
+        get().markOrderDelivered(orderId)
+        return result
+      },
+      markOrderDelivered: (orderId: string) => {
+        // already_delivered — заказ уже доставлен, применяем тот же патч.
         set((state) => {
           const selectedDeliveredOrder: Order | null =
             state.selectedOrder?.id === orderId
@@ -257,7 +379,12 @@ export const useOrdersStore = create<OrdersState>()(
       },
       cancelOrderUnder21: async (orderId: string) => {
         const response = await cancelOrderUnder21(orderId)
-        const { status, status_name: statusName, timestamp } = response.data.new_status
+        const {
+          statusCode: status,
+          statusName,
+          timestamp,
+          alreadyCanceled,
+        } = resolveCanceledStatus(response.data, 'canceled_under_21', 53)
 
         set((state) => ({
           orders: patchCanceledOrders(
@@ -267,11 +394,19 @@ export const useOrdersStore = create<OrdersState>()(
             status,
             statusName,
             timestamp,
+            !alreadyCanceled,
           ),
           availableOrders: normalizeOrders(state.availableOrders).filter((order) => order.id !== orderId),
           selectedOrder:
             state.selectedOrder?.id === orderId
-              ? patchCanceledOrder(state.selectedOrder, 'canceled_under_21', status, statusName, timestamp)
+              ? patchCanceledOrder(
+                  state.selectedOrder,
+                  'canceled_under_21',
+                  status,
+                  statusName,
+                  timestamp,
+                  !alreadyCanceled,
+                )
               : state.selectedOrder,
         }))
 
@@ -279,7 +414,12 @@ export const useOrdersStore = create<OrdersState>()(
       },
       cancelOrderClientRejected: async (orderId: string) => {
         const response = await cancelOrderClientRejected(orderId)
-        const { status, status_name: statusName, timestamp } = response.data.new_status
+        const {
+          statusCode: status,
+          statusName,
+          timestamp,
+          alreadyCanceled,
+        } = resolveCanceledStatus(response.data, 'canceled_client_rejected', 54)
 
         set((state) => ({
           orders: patchCanceledOrders(
@@ -289,6 +429,7 @@ export const useOrdersStore = create<OrdersState>()(
             status,
             statusName,
             timestamp,
+            !alreadyCanceled,
           ),
           availableOrders: normalizeOrders(state.availableOrders).filter((order) => order.id !== orderId),
           selectedOrder:
@@ -299,6 +440,7 @@ export const useOrdersStore = create<OrdersState>()(
                   status,
                   statusName,
                   timestamp,
+                  !alreadyCanceled,
                 )
               : state.selectedOrder,
         }))

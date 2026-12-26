@@ -4,14 +4,41 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/icons/pwa-192.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#1677ff" />
+    <meta name="theme-color" content="#141314" />
     <meta name="color-scheme" content="light dark" />
     <meta name="format-detection" content="telephone=no" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="NalivCarry" />
+    <script>
+      // Старые WebView (Chrome < 84, iOS < 14.1) не поддерживают gap у flex: включаем запасные отступы.
+      (function () {
+        try {
+          var root = document.documentElement
+          var box = document.createElement('div')
+          box.style.display = 'flex'
+          box.style.flexDirection = 'column'
+          box.style.rowGap = '1px'
+          box.appendChild(document.createElement('div'))
+          box.appendChild(document.createElement('div'))
+          root.appendChild(box)
+          var supported = box.scrollHeight === 1
+          root.removeChild(box)
+          if (!supported) root.className += ' no-flex-gap'
+        } catch (e) {}
+      })()
+    </script>
     <script src="https://telegram.org/js/telegram-web-app.js?62"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Шрифты не блокируют показ: при медленном соединении сразу системный шрифт. -->
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500;600&family=Inter:wght@400;500;600&display=swap"
+      media="print"
+      onload="this.media='all'"
+    />
     <link rel="apple-touch-icon" href="/icons/pwa-192.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Naliv Carry Courier</title>

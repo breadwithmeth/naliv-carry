@@ -4,7 +4,6 @@ import {
   loginCourierByMagicLink,
   loginCourierByStoredToken,
   loginCourierByTelegram,
-  loginCourierByToken,
   requestCourierAccess,
 } from '../api/authApi'
 import type {
@@ -104,7 +103,7 @@ export const useAuthStore = create<AuthState>((set) => ({
           const loginData =
             urlTokenInfo.source === 'courier_token'
               ? await loginCourierByMagicLink(urlTokenInfo.token)
-              : await loginCourierByToken(urlTokenInfo.token)
+              : await loginCourierByStoredToken(urlTokenInfo.token)
           set(urlTokenLoginState(loginData))
           return
         }
@@ -205,7 +204,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   loginByToken: async (token: string) => {
     set({ isLoading: true, authError: null })
     try {
-      const loginData = await loginCourierByToken(token)
+      const loginData = await loginCourierByStoredToken(token)
       set({
         user: toAuthUser(loginData.courier),
         accessToken: loginData.token,
@@ -239,7 +238,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       const loginData =
         urlTokenInfo.source === 'courier_token'
           ? await loginCourierByMagicLink(urlTokenInfo.token)
-          : await loginCourierByToken(urlTokenInfo.token)
+          : await loginCourierByStoredToken(urlTokenInfo.token)
       set(urlTokenLoginState(loginData))
     } catch (error) {
       clearCourierToken()

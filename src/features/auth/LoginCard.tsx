@@ -139,7 +139,7 @@ export function LoginCard() {
   return (
     <section className="screen">
       <div className="screen-hero">
-        <span className="eyebrow">Naliv Carry</span>
+        <span className="label">Naliv · курьер</span>
         <h1 className="screen-title">{getTitle(accessStatus, isInitialized)}</h1>
         <p className="screen-copy">{getCopy(accessStatus, isInitialized, authError)}</p>
       </div>
@@ -320,8 +320,8 @@ export function LoginCard() {
         centered
         footer={null}
       >
-        <div style={{ padding: '8px 0' }}>
-          <p style={{ marginBottom: 12, color: '#5F5F5F', fontSize: 14 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '8px 0' }}>
+          <p className="section-text">
             Вставьте токен из ссылки приглашения или скопируйте его из браузера
           </p>
           <Input
@@ -329,7 +329,6 @@ export function LoginCard() {
             value={tokenInput}
             onChange={(e) => setTokenInput(e.target.value)}
             placeholder="Вставьте токен сюда"
-            style={{ marginBottom: 12 }}
             inputMode="text"
           />
           <Button

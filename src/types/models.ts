@@ -193,14 +193,41 @@ export interface CourierTelegramLoginData {
 
 export interface CancelOrderData {
   order_id: number
-  order_uuid: string
-  previous_status: number
+  order_uuid?: string
+  previous_status?: number
+  /** true — повторная отмена (офлайн-очередь/двойной тап), сервер ничего не менял */
+  already_canceled?: boolean
   new_status: {
     status: number
-    status_name: string
-    timestamp: string
-    isCanceled: number
+    // В идемпотентном ответе (already_canceled) приходит только status
+    status_name?: string
+    timestamp?: string
+    isCanceled?: number
   }
+}
+
+/** Ответ POST /courier/orders/:id/take (already_taken — заказ уже у этого курьера). */
+export interface TakeOrderData {
+  order_id: number
+  already_taken?: boolean
+  new_status?: { status: number; status_name?: string; timestamp?: string }
+}
+
+/** Ответ POST /courier/orders/:id/deliver (already_delivered — заказ уже доставлен). */
+export interface DeliverOrderData {
+  order_id: number
+  already_delivered?: boolean
+  new_status?: { status: number; status_name?: string; timestamp?: string }
+  /** Есть, если включено подтверждение кодом: код ушёл клиенту в WhatsApp, заказ в статусе 31. */
+  delivery_confirmation?: { expires_at?: string; ttl_seconds?: number }
+}
+
+/** Результат действия над заказом: alreadyDone — повтор, сервер вернул успех без изменений. */
+export interface OrderActionResult {
+  alreadyDone: boolean
+  message?: string
+  /** «Вручил» не завершил заказ: клиенту отправлен код, курьер должен его ввести (статус 31). */
+  awaitingCode?: boolean
 }
 
 export type ReleaseReasonCode =

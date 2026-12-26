@@ -1,3 +1,4 @@
+import axios from 'axios'
 import { apiClient } from './client'
 import type {
   ApiResponse,
@@ -5,13 +6,16 @@ import type {
   BackendDeliveryOrder,
   BackendOrderDetailsData,
   CancelOrderData,
+  DeliverOrderData,
   DeliveredOrdersData,
   DeliveryStatus,
   MyDeliveriesData,
   Order,
+  OrderActionResult,
   ReleaseOrderBody,
   ReleaseReason,
   ReleaseReasonCode,
+  TakeOrderData,
 } from '../types/models'
 
 const releaseReasonLabels: Record<ReleaseReasonCode, string> = {
@@ -72,7 +76,8 @@ function normalizeReleaseReasons(data: unknown): ReleaseReason[] {
 }
 
 function normalizeStatus(statusName?: string, statusCode?: number): DeliveryStatus {
-  if (statusCode === 3) {
+  // 31 — «Курьер рядом»: доставка идёт, ждём код от клиента.
+  if (statusCode === 3 || statusCode === 31) {
     return 'on_the_way'
   }
   if (statusCode === 4) {
@@ -166,7 +171,11 @@ export async function getAvailableOrders(
   })
 
   return {
-    orders: response.data.data.orders.map(mapBackendOrder),
+    // Бэкенд отдаёт сюда только заказы в статусе 2 «Готов к выдаче», но сам статус не присылает.
+    orders: response.data.data.orders.map((item) => {
+      const order = mapBackendOrder(item)
+      return order.statusCode === undefined ? { ...order, statusCode: 2, statusName: order.statusName ?? 'Готов к выдаче' } : order
+    }),
     pagination: response.data.data.pagination,
   }
 }
@@ -253,12 +262,45 @@ export async function getOrderById(orderId: string): Promise<Order> {
   return order
 }
 
-export async function takeOrder(orderId: string): Promise<void> {
-  await apiClient.post(`/courier/orders/${orderId}/take`)
+/**
+ * Взять заказ. Повторный запрос того же курьера сервер подтверждает как успех
+ * (`data.already_taken: true`); чужой/неоплаченный/отменённый заказ — HTTP 409.
+ */
+export async function takeOrder(orderId: string): Promise<OrderActionResult> {
+  const response = await apiClient.post<ApiResponse<TakeOrderData>>(`/courier/orders/${orderId}/take`)
+  return {
+    alreadyDone: response.data?.data?.already_taken === true,
+    message: response.data?.message,
+  }
 }
 
-export async function deliverOrder(orderId: string): Promise<void> {
-  await apiClient.post(`/courier/orders/${orderId}/deliver`)
+/**
+ * «Вручил». Повтор для уже доставленного заказа — успех с `already_delivered: true`.
+ * Если на сервере включено подтверждение кодом, заказ не закрывается: клиенту уходит код в WhatsApp,
+ * статус становится 31, и доставку завершает {@link confirmDeliveryCode}. Повторный вызов в статусе 31
+ * отправляет клиенту новый код.
+ */
+export async function deliverOrder(orderId: string): Promise<OrderActionResult> {
+  const response = await apiClient.post<ApiResponse<DeliverOrderData>>(`/courier/orders/${orderId}/deliver`)
+  const data = response.data?.data
+  return {
+    alreadyDone: data?.already_delivered === true,
+    message: response.data?.message,
+    awaitingCode: data?.new_status?.status === 31 || Boolean(data?.delivery_confirmation),
+  }
+}
+
+/** Код из WhatsApp клиента (4 цифры) — завершает доставку. 409 «уже доставлен» считаем успехом. */
+export async function confirmDeliveryCode(orderId: string, code: string): Promise<OrderActionResult> {
+  try {
+    const response = await apiClient.post<ApiResponse<unknown>>(`/courier/orders/${orderId}/confirm-delivery`, { code })
+    return { alreadyDone: false, message: response.data?.message }
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 409) {
+      return { alreadyDone: true, message: 'Заказ уже доставлен' }
+    }
+    throw error
+  }
 }
 
 export async function cancelOrderUnder21(orderId: string): Promise<ApiResponse<CancelOrderData>> {
@@ -285,15 +327,19 @@ export async function releaseOrder(orderId: string, payload: ReleaseOrderBody): 
   return response.data.message ?? 'Заказ освобожден'
 }
 
-export async function updateOrderStatus(orderId: string, status: DeliveryStatus): Promise<void> {
+export async function updateOrderStatus(orderId: string, status: DeliveryStatus): Promise<OrderActionResult> {
   if (status === 'on_the_way') {
-    await takeOrder(orderId)
-    return
+    return takeOrder(orderId)
   }
 
   if (status === 'delivered') {
-    await deliverOrder(orderId)
-    return
+    return deliverOrder(orderId)
+  }
+
+  if (status === 'canceled_under_21' || status === 'canceled_client_rejected') {
+    const response =
+      status === 'canceled_under_21' ? await cancelOrderUnder21(orderId) : await cancelOrderClientRejected(orderId)
+    return { alreadyDone: response.data?.already_canceled === true, message: response.message }
   }
 
   throw new Error('Unsupported status transition')

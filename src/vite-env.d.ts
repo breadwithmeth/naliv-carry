@@ -10,10 +10,12 @@ interface TelegramWebApp {
   expand: () => void
   disableVerticalSwipes?: () => void
   isVersionAtLeast?: (version: string) => boolean
-  onEvent?: (eventType: 'viewportChanged', callback: () => void) => void
-  offEvent?: (eventType: 'viewportChanged', callback: () => void) => void
+  colorScheme?: 'light' | 'dark'
+  onEvent?: (eventType: 'viewportChanged' | 'themeChanged', callback: () => void) => void
+  offEvent?: (eventType: 'viewportChanged' | 'themeChanged', callback: () => void) => void
   setHeaderColor?: (color: string) => void
   setBackgroundColor?: (color: string) => void
+  setBottomBarColor?: (color: string) => void
   openLink?: (url: string) => void
   BackButton?: {
     isVisible?: boolean

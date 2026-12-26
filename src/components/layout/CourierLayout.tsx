@@ -7,7 +7,7 @@ import {
   OrderedListOutlined,
   UserOutlined,
 } from '@ant-design/icons'
-import { Button, Drawer, Space, Layout, Tooltip, Typography } from 'antd'
+import { Button, Drawer, Layout } from 'antd'
 import { useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AppUpdatePrompt } from '../common/AppUpdatePrompt'
@@ -15,6 +15,9 @@ import { InstallPrompt } from '../common/InstallPrompt'
 import { OfflineBanner } from '../common/OfflineBanner'
 
 const { Header, Content } = Layout
+
+/** Экраны с собственной нижней панелью действий — без нижней навигации. */
+const ROUTES_WITHOUT_BOTTOM_NAV = [/^\/orders\/[^/]+$/]
 
 interface Props {
   children: ReactNode
@@ -27,13 +30,13 @@ export function CourierLayout({ children }: Props) {
 
   const primaryMenuItems = [
     { key: '/dashboard', label: 'Главная', icon: <DashboardOutlined /> },
-    { key: '/orders', label: 'Доставки', icon: <OrderedListOutlined /> },
+    { key: '/orders', label: 'Заказы', icon: <OrderedListOutlined /> },
     { key: '/shifts', label: 'Смена', icon: <FieldTimeOutlined /> },
     { key: '/profile', label: 'Профиль', icon: <UserOutlined /> },
   ]
   const secondaryMenuItems = [
     { key: '/map', label: 'Карта точек', icon: <EnvironmentOutlined /> },
-    { key: '/shifts/payment-report', label: 'Отчет по оплатам', icon: <FundProjectionScreenOutlined /> },
+    { key: '/shifts/payment-report', label: 'Отчёт по оплатам', icon: <FundProjectionScreenOutlined /> },
   ]
 
   const handleNavigate = (path: string): void => {
@@ -45,89 +48,100 @@ export function CourierLayout({ children }: Props) {
     return location.pathname === path || location.pathname.startsWith(`${path}/`)
   }
 
+  const isExactItem = (path: string): boolean => location.pathname === path
+
+  const hideBottomNav = ROUTES_WITHOUT_BOTTOM_NAV.some((pattern) => pattern.test(location.pathname))
+
   return (
-    <Layout className="app-shell">
-      <Header
-        className="app-header"
-      >
+    <Layout className={hideBottomNav ? 'app-shell app-shell--no-nav' : 'app-shell'}>
+      <Header className="app-header">
         <div className="app-brand">
-          <span className="app-brand__label">Courier</span>
-          <Typography.Text className="app-title">
-            Naliv Carry
-          </Typography.Text>
+          <span className="app-title">Naliv</span>
+          <span className="app-brand__label">курьер</span>
         </div>
-        <Tooltip title="Меню">
-          <Button
-            aria-label="Открыть меню"
-            className="touch-action app-menu-button"
-            icon={<MenuOutlined />}
-            onClick={() => setIsMenuOpen(true)}
-          />
-        </Tooltip>
+        <Button
+          type="text"
+          aria-label="Открыть меню"
+          className="touch-action app-menu-button"
+          icon={<MenuOutlined />}
+          onClick={() => setIsMenuOpen(true)}
+        />
       </Header>
+      <OfflineBanner />
       <Content>
         <div className="page-container">
           <AppUpdatePrompt />
           <InstallPrompt />
-          <OfflineBanner />
           {children}
         </div>
       </Content>
 
       <Drawer
-        title="Куда перейти"
+        title="Разделы"
         placement="right"
         onClose={() => setIsMenuOpen(false)}
         open={isMenuOpen}
         width="min(360px, 92vw)"
       >
-        <Space direction="vertical" style={{ width: '100%' }} size={18}>
-          <Space direction="vertical" style={{ width: '100%' }} size={10}>
-            {primaryMenuItems.map((item) => (
-              <Button
-                key={item.key}
-                className="touch-action"
-                icon={item.icon}
-                block
-                type={isActiveItem(item.key) ? 'primary' : 'default'}
-                onClick={() => handleNavigate(item.key)}
-              >
-                {item.label}
-              </Button>
-            ))}
-          </Space>
+        <nav aria-label="Все разделы">
+          <div className="nav-drawer__group">
+            <div className="nav-drawer__list">
+              {primaryMenuItems.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  className={isActiveItem(item.key) ? 'nav-drawer__item nav-drawer__item--active' : 'nav-drawer__item'}
+                  aria-current={isActiveItem(item.key) ? 'page' : undefined}
+                  onClick={() => handleNavigate(item.key)}
+                >
+                  <span className="nav-drawer__icon">{item.icon}</span>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
-          <Space direction="vertical" style={{ width: '100%' }} size={10}>
-            <Typography.Text className="eyebrow">Дополнительно</Typography.Text>
-            {secondaryMenuItems.map((item) => (
-              <Button
-                key={item.key}
-                className="touch-action secondary-action"
-                icon={item.icon}
-                block
-                type={isActiveItem(item.key) ? 'primary' : 'default'}
-                onClick={() => handleNavigate(item.key)}
-              >
-                {item.label}
-              </Button>
-            ))}
-          </Space>
-        </Space>
+          <div className="nav-drawer__group">
+            <span className="label">Дополнительно</span>
+            <div className="nav-drawer__list">
+              {secondaryMenuItems.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  className={isExactItem(item.key) ? 'nav-drawer__item nav-drawer__item--active' : 'nav-drawer__item'}
+                  aria-current={isExactItem(item.key) ? 'page' : undefined}
+                  onClick={() => handleNavigate(item.key)}
+                >
+                  <span className="nav-drawer__icon">{item.icon}</span>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </nav>
       </Drawer>
 
-      <nav className="bottom-nav" aria-label="Основная навигация">
-        {primaryMenuItems.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            className={isActiveItem(item.key) ? 'bottom-nav__item bottom-nav__item--active' : 'bottom-nav__item'}
-            onClick={() => handleNavigate(item.key)}
-          >
-            <span className="bottom-nav__icon">{item.icon}</span>
-            <span className="bottom-nav__label">{item.label}</span>
-          </button>
-        ))}
-      </nav>
+      {hideBottomNav ? null : (
+        <nav className="bottom-nav" aria-label="Основная навигация">
+          {primaryMenuItems.map((item) => {
+            const isActive = isActiveItem(item.key)
+            return (
+              <button
+                key={item.key}
+                type="button"
+                className={isActive ? 'bottom-nav__item bottom-nav__item--active' : 'bottom-nav__item'}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => handleNavigate(item.key)}
+              >
+                <span className="bottom-nav__icon" aria-hidden="true">
+                  {item.icon}
+                </span>
+                <span className="bottom-nav__label">{item.label}</span>
+              </button>
+            )
+          })}
+        </nav>
+      )}
     </Layout>
   )
 }

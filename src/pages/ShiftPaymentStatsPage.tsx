@@ -1,16 +1,17 @@
 import { ArrowLeftOutlined, ReloadOutlined } from '@ant-design/icons'
 import { AxiosError } from 'axios'
-import { Button, Card, Col, Empty, Row, Space, Statistic, Table, Tag, Typography } from 'antd'
+import { Button, Empty, Spin, Table } from 'antd'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { getShiftPaymentReport } from '../api/courierApi'
 import { getDeliveredOrders } from '../api/ordersApi'
 import { useSnackbar } from '../hooks/useSnackbar'
 import type { Order, ShiftPaymentReportData, ShiftPaymentReportShift } from '../types/models'
-import { formatLocalDateTime } from '../utils/dateTime'
+import { formatLocalDateTime, formatLocalTime } from '../utils/dateTime'
+import { formatSignedTenge, formatTenge, getFiniteNumber } from '../utils/format'
 
 function formatMoney(value: number): string {
-  return `${value.toFixed(2)} ₸`
+  return formatTenge(value, '0 ₸')
 }
 
 function mapReportError(error: unknown): string {
@@ -112,15 +113,18 @@ export function ShiftPaymentStatsPage() {
     )
   }, [report?.shifts])
 
+  const deliveredShiftReport = report?.shifts.find((item) => String(item.shift.id) === String(numericShiftId))
+  const isDeliveredShiftOpen = deliveredShiftReport ? !deliveredShiftReport.shift.isClosed : false
+
   return (
     <div className="screen">
       <section className="screen-hero screen-hero--compact">
-        <span className="eyebrow">Отчет</span>
-        <h1 className="screen-title screen-title--sm">{title}</h1>
-        <p className="screen-copy">
-          {shiftId ? `Смена ${shiftId}` : 'Текущая активная смена'} · сформировано {generatedAt}
+        <span className="label">Отчёт</span>
+        <h1 className="page-title">{title}</h1>
+        <p className="page-sub num">
+          {shiftId ? `Смена № ${shiftId}` : 'Текущая активная смена'} · сформировано {generatedAt}
         </p>
-        <Space wrap>
+        <div className="action-pair" style={{ marginTop: 8 }}>
           <Button
             className="touch-action secondary-action"
             icon={<ReloadOutlined />}
@@ -135,25 +139,25 @@ export function ShiftPaymentStatsPage() {
           <Button className="touch-action secondary-action" icon={<ArrowLeftOutlined />} onClick={() => navigate('/shifts')}>
             Смены
           </Button>
-        </Space>
+        </div>
       </section>
 
-      <section className="metric-grid" aria-label="Итоги оплат">
+      <section className="metric-grid" aria-label="Итоги оплат" aria-busy={isLoading}>
         <div className="metric">
           <span className="metric__label">Заказов</span>
-          <span className="metric__value">{report?.summary.totalOrders ?? 0}</span>
+          <span className="metric__value num">{report?.summary.totalOrders ?? 0}</span>
         </div>
         <div className="metric">
           <span className="metric__label">Сумма</span>
-          <span className="metric__value">{report?.summary.totalAmount ?? 0} ₸</span>
+          <span className="metric__value num">{formatMoney(report?.summary.totalAmount ?? 0)}</span>
         </div>
         <div className="metric">
           <span className="metric__label">Заработок</span>
-          <span className="metric__value">{totalDeliveryEarnings} ₸</span>
+          <span className="metric__value num">{formatMoney(totalDeliveryEarnings)}</span>
         </div>
         <div className="metric">
           <span className="metric__label">Смен</span>
-          <span className="metric__value">{report?.summary.totalShifts ?? 0}</span>
+          <span className="metric__value num">{report?.summary.totalShifts ?? 0}</span>
         </div>
       </section>
 
@@ -162,96 +166,77 @@ export function ShiftPaymentStatsPage() {
       ))}
 
       {numericShiftId !== undefined ? (
-        <Card title={`Оплаченные заказы смены ${numericShiftId}`}>
-          <Space direction="vertical" style={{ width: '100%' }}>
-            <Row gutter={[12, 12]}>
-              <Col xs={12} md={6}>
-                <Statistic
-                  title="Доставлено"
-                  value={deliveredStats?.total_delivered ?? 0}
-                  loading={isLoading}
-                />
-              </Col>
-              <Col xs={12} md={6}>
-                <Statistic
-                  title="Засчитанные отмены"
-                  value={deliveredStats?.total_credited_cancellations ?? 0}
-                  loading={isLoading}
-                />
-              </Col>
-              <Col xs={12} md={6}>
-                <Statistic
-                  title="Заработок"
-                  value={deliveredStats?.total_earnings ?? 0}
-                  suffix="₸"
-                  loading={isLoading}
-                />
-              </Col>
-              <Col xs={12} md={6}>
-                <Statistic
-                  title="Средний чек"
-                  value={deliveredStats?.avg_delivery_price ?? 0}
-                  suffix="₸"
-                  loading={isLoading}
-                />
-              </Col>
-            </Row>
+        <section className="flat-section">
+          <div className="section-head">
+            <h2 className="section-title num">Доставки смены № {numericShiftId}</h2>
+            {isLoading ? <Spin size="small" /> : null}
+          </div>
 
-            <Table
-              size="small"
-              pagination={false}
-              loading={isLoading}
-              scroll={{ x: true }}
-              dataSource={deliveredOrders}
-              rowKey={(order) => order.id}
-              locale={{
-                emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Нет оплаченных заказов за смену" />,
-              }}
-              columns={[
-                {
-                  title: 'Заказ',
-                  dataIndex: 'id',
-                  key: 'id',
-                  render: (value: string) => `#${value}`,
-                },
-                {
-                  title: 'Клиент',
-                  dataIndex: 'customerName',
-                  key: 'customerName',
-                },
-                {
-                  title: 'Адрес',
-                  dataIndex: 'address',
-                  key: 'address',
-                },
-                {
-                  title: 'Статус',
-                  dataIndex: 'statusName',
-                  key: 'statusName',
-                  render: (value: string) => value || 'Доставлен',
-                },
-                {
-                  title: 'Доставка',
-                  dataIndex: 'deliveryPrice',
-                  key: 'deliveryPrice',
-                  render: (value: number) => formatMoney(value ?? 0),
-                },
-                {
-                  title: 'Дата доставки',
-                  dataIndex: 'createdAt',
-                  key: 'createdAt',
-                  render: (value: string | null) => (value ? formatLocalDateTime(value) : '-'),
-                },
-              ]}
-            />
-          </Space>
-        </Card>
+          <div className="metric-grid">
+            <div className={isDeliveredShiftOpen ? 'metric metric--provisional' : 'metric'}>
+              <span className="metric__label">Доставлено</span>
+              <span className="metric__value num">{deliveredStats?.total_delivered ?? 0}</span>
+              {isDeliveredShiftOpen ? <span className="metric__note">смена ещё идёт</span> : null}
+            </div>
+            <div className={isDeliveredShiftOpen ? 'metric metric--provisional' : 'metric'}>
+              <span className="metric__label">Отмены в зачёт</span>
+              <span className="metric__value num">{deliveredStats?.total_credited_cancellations ?? 0}</span>
+              {isDeliveredShiftOpen ? <span className="metric__note">смена ещё идёт</span> : null}
+            </div>
+            <div className={isDeliveredShiftOpen ? 'metric metric--provisional' : 'metric'}>
+              <span className="metric__label">Заработок</span>
+              <span className="metric__value num">{formatMoney(deliveredStats?.total_earnings ?? 0)}</span>
+              {isDeliveredShiftOpen ? <span className="metric__note">смена ещё идёт</span> : null}
+            </div>
+            <div className="metric">
+              <span className="metric__label">За доставку</span>
+              <span className="metric__value num">{formatMoney(deliveredStats?.avg_delivery_price ?? 0)}</span>
+            </div>
+          </div>
+
+          {deliveredOrders.length ? (
+            <div className="delivery-list" style={{ marginTop: 8 }}>
+              <div className="delivery-list__head">
+                <span className="label">Доставки</span>
+                <span className="label">Сумма · за доставку</span>
+              </div>
+              {deliveredOrders.map((order) => {
+                const fee = getFiniteNumber(order.deliveryPrice) ?? 0
+                const statusName = order.statusName && order.statusName !== 'Доставлен' ? order.statusName : null
+                return (
+                  <div key={order.id} className="delivery-row">
+                    <span className="delivery-row__time">{formatLocalTime(order.createdAt, '—')}</span>
+                    <span className="delivery-row__main">
+                      <span className="delivery-row__title">{order.address || order.customerName || `№ ${order.id}`}</span>
+                      <span className="delivery-row__sub num">
+                        {[`№ ${order.id}`, order.paymentTypeName, statusName].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                    <span className="delivery-row__side">
+                      <span className="delivery-row__sum">{formatTenge(order.totalCost)}</span>
+                      <span className={fee < 0 ? 'delivery-row__fee tone-bad' : 'delivery-row__fee tone-ok'}>
+                        {formatSignedTenge(fee)}
+                      </span>
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          ) : isLoading ? null : (
+            <div className="empty-state">
+              <h3 className="empty-state__title">Оплаченных заказов нет</h3>
+              <p className="empty-state__text">За эту смену пока нет оплаченных доставок.</p>
+            </div>
+          )}
+        </section>
       ) : null}
 
       {!isLoading && !report?.shifts.length ? (
-        <Card>
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Нет данных по сменам" />
-        </Card>
+        <div className="empty-state">
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={null} />
+          <h2 className="empty-state__title">Нет данных по сменам</h2>
+          <p className="empty-state__text">Отчёт появится после первой оплаченной доставки.</p>
+        </div>
       ) : null}
     </div>
   )
@@ -308,26 +293,37 @@ function ShiftPaymentReportCard({ shiftReport, isLoading }: ShiftPaymentReportCa
     return shiftReport.orders.reduce((sum, order) => sum + order.deliveryCost, 0)
   }, [shiftReport.orders])
 
-  return (
-    <Card
-      title={`Смена ${shiftReport.shift.id}`}
-      extra={<Tag color={shiftReport.shift.isClosed ? 'default' : 'processing'}>{shiftReport.shift.status}</Tag>}
-    >
-      <Space direction="vertical" style={{ width: '100%' }}>
-        <Typography.Text type="secondary">Период: {period}</Typography.Text>
-        <Row gutter={[12, 12]}>
-          <Col xs={12}>
-            <Statistic title="Заказов" value={shiftReport.totals.ordersCount} loading={isLoading} />
-          </Col>
-          <Col xs={12}>
-            <Statistic title="Сумма" value={shiftReport.totals.totalAmount} suffix="₸" loading={isLoading} />
-          </Col>
-          <Col xs={24}>
-            <Statistic title="Заработок с доставки" value={shiftDeliveryEarnings} suffix="₸" loading={isLoading} />
-          </Col>
-        </Row>
+  const isOpen = !shiftReport.shift.isClosed
+  const metricClass = isOpen ? 'metric metric--provisional' : 'metric'
 
+  return (
+    <section className="flat-section">
+      <div className="section-head">
+        <h2 className="section-title num">Смена № {shiftReport.shift.id}</h2>
+        <span className={isOpen ? 'pill pill--ok' : 'pill'}>{isOpen ? 'Идёт' : 'Закрыта'}</span>
+      </div>
+      <p className="section-text num">Период: {period}</p>
+
+      <div className="metric-grid" aria-busy={isLoading}>
+        <div className={metricClass}>
+          <span className="metric__label">Заказов</span>
+          <span className="metric__value num">{shiftReport.totals.ordersCount}</span>
+          {isOpen ? <span className="metric__note">смена ещё идёт</span> : null}
+        </div>
+        <div className={metricClass}>
+          <span className="metric__label">Сумма</span>
+          <span className="metric__value num">{formatMoney(shiftReport.totals.totalAmount)}</span>
+          {isOpen ? <span className="metric__note">смена ещё идёт</span> : null}
+        </div>
+        <div className={`${metricClass} metric--wide`}>
+          <span className="metric__label">Заработок с доставки</span>
+          <span className="metric__value num">{formatMoney(shiftDeliveryEarnings)}</span>
+        </div>
+      </div>
+
+      <span className="label">По типам оплаты</span>
         <Table
+          className="table-scroll"
           size="small"
           pagination={false}
           loading={isLoading}
@@ -342,6 +338,7 @@ function ShiftPaymentReportCard({ shiftReport, isLoading }: ShiftPaymentReportCa
 
               return (
                 <Table
+                  className="table-scroll"
                   size="small"
                   pagination={false}
                   scroll={{ x: true }}
@@ -445,7 +442,6 @@ function ShiftPaymentReportCard({ shiftReport, isLoading }: ShiftPaymentReportCa
             },
           ]}
         />
-      </Space>
-    </Card>
+    </section>
   )
 }

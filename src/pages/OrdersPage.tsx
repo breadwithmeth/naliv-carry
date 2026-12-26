@@ -1,48 +1,119 @@
-import { Button, Empty, Input, Segmented, Space, Spin } from 'antd'
-import { useEffect, useMemo, useState } from 'react'
+import { App, Button, Input, Spin, message } from 'antd'
+import { RightOutlined, SearchOutlined } from '@ant-design/icons'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { getApiErrorMessage } from '../api/errors'
 import { OrderCard } from '../features/orders/OrderCard'
+import { useSnackbar } from '../hooks/useSnackbar'
+import { selectCourierCityId, useCourierStore } from '../store/courierStore'
 import { useOrdersStore } from '../store/ordersStore'
+import { useSessionStore } from '../store/sessionStore'
 import { useShiftsStore } from '../store/shiftsStore'
+import type { Order } from '../types/models'
 
-type StatusFilter = 'active' | 'all' | 'done' | 'problem'
+type OrdersTab = 'available' | 'my' | 'done' | 'problem' | 'all'
 
-const statusFilterOptions = [
-  { value: 'active', label: 'Активные' },
-  { value: 'all', label: 'Все' },
-  { value: 'done', label: 'Выданы' },
-  { value: 'problem', label: 'Проблемы' },
-]
+const ignore = () => {
+  // Best-effort refresh: errors are shown elsewhere or the cached list stays.
+}
+
+function isActiveOrder(order: Order): boolean {
+  return order.status === 'pending' || order.status === 'on_the_way'
+}
+
+function isProblemOrder(order: Order): boolean {
+  return order.status === 'failed' || order.status === 'canceled_under_21' || order.status === 'canceled_client_rejected'
+}
 
 export function OrdersPage() {
+  const navigate = useNavigate()
+  const { modal } = App.useApp()
+  const { showError } = useSnackbar()
+
   const setMode = useOrdersStore((state) => state.setMode)
   const myOrders = useOrdersStore((state) => (Array.isArray(state.orders) ? state.orders : []))
+  const availableOrders = useOrdersStore((state) =>
+    Array.isArray(state.availableOrders) ? state.availableOrders : [],
+  )
   const deliveredOrders = useOrdersStore((state) =>
     Array.isArray(state.deliveredOrders) ? state.deliveredOrders : [],
   )
   const deliveredStats = useOrdersStore((state) => state.deliveredStats)
   const fetchOrders = useOrdersStore((state) => state.fetchOrders)
+  const refreshMyOrders = useOrdersStore((state) => state.refreshMyOrders)
+  const fetchAvailableOrders = useOrdersStore((state) => state.fetchAvailableOrders)
+  const refreshAvailableOrders = useOrdersStore((state) => state.refreshAvailableOrders)
   const fetchDeliveredOrders = useOrdersStore((state) => state.fetchDeliveredOrders)
+  const takeOrder = useOrdersStore((state) => state.takeOrder)
   const isLoading = useOrdersStore((state) => state.isLoading)
 
+  const cityId = useCourierStore(selectCourierCityId)
+  const cityName = useCourierStore((state) => {
+    const id = selectCourierCityId(state)
+    return state.profileInfo?.city?.name ?? state.cities.find((city) => city.city_id === id)?.name ?? null
+  })
+  const isOnline = useSessionStore((state) => state.isOnline)
+
+  const activeShift = useShiftsStore((state) => state.activeShift)
+  const isShiftLoading = useShiftsStore((state) => state.isLoading)
+  const loadShifts = useShiftsStore((state) => state.loadShifts)
+  const openShift = useShiftsStore((state) => state.openShift)
+  const closeShift = useShiftsStore((state) => state.closeShift)
+
+  const [tab, setTab] = useState<OrdersTab>(() => {
+    const persisted = useOrdersStore.getState().orders
+    return Array.isArray(persisted) && persisted.some(isActiveOrder) ? 'my' : 'available'
+  })
+  const initialTabRef = useRef(tab)
   const [query, setQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('active')
   const [deliveredLoadFailed, setDeliveredLoadFailed] = useState(false)
   const [deliveredByShiftId, setDeliveredByShiftId] = useState<number | null>(null)
-  const activeShift = useShiftsStore((state) => state.activeShift)
-  const loadShifts = useShiftsStore((state) => state.loadShifts)
+  const [takingOrderId, setTakingOrderId] = useState<string | null>(null)
 
   useEffect(() => {
-    setMode('my')
-    fetchOrders().catch(() => {
-      // Ignored: page may use persisted/offline data.
-    })
+    if (initialTabRef.current === 'available') {
+      // fetchOrders переключил бы режим store обратно на «мои» и остановил бы обновление доступных.
+      refreshMyOrders().catch(ignore)
+    } else {
+      setMode('my')
+      fetchOrders().catch(() => {
+        // Ignored: page may use persisted/offline data.
+      })
+    }
     loadShifts().catch(() => {
       // Ignored: fallback period is used when the shift is unknown.
     })
-  }, [fetchOrders, setMode, loadShifts])
+  }, [fetchOrders, refreshMyOrders, setMode, loadShifts])
+
+  // Режим store управляет фоновым обновлением (SSE/поллинг доступных заказов).
+  useEffect(() => {
+    if (tab !== 'available') {
+      if (tab !== 'done' && useOrdersStore.getState().mode !== 'my') {
+        setMode('my')
+      }
+      return
+    }
+
+    if (!cityId) {
+      return
+    }
+
+    setMode('available')
+    fetchAvailableOrders(cityId).catch(() => {
+      // Cached list stays; realtime/polling will retry.
+    })
+  }, [tab, cityId, fetchAvailableOrders, setMode])
 
   useEffect(() => {
-    if (statusFilter !== 'done') {
+    return () => {
+      if (useOrdersStore.getState().mode === 'available') {
+        useOrdersStore.getState().setMode('my')
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (tab !== 'done') {
       return
     }
 
@@ -68,98 +139,229 @@ export function OrdersPage() {
       // Fallback: use client-side delivered orders from my-deliveries.
       setDeliveredLoadFailed(true)
     })
-  }, [statusFilter, activeShift, fetchDeliveredOrders])
+  }, [tab, activeShift, fetchDeliveredOrders])
 
-  const doneOrders = deliveredLoadFailed
-    ? myOrders.filter((order) => order.status === 'delivered')
-    : deliveredOrders
+  const doneOrders = deliveredLoadFailed ? myOrders.filter((order) => order.status === 'delivered') : deliveredOrders
+
+  const activeOrders = useMemo(() => myOrders.filter(isActiveOrder), [myOrders])
+  const problemCount = useMemo(() => myOrders.filter(isProblemOrder).length, [myOrders])
+  const currentOrder = useMemo(
+    () => activeOrders.find((order) => order.status === 'on_the_way') ?? activeOrders[0] ?? null,
+    [activeOrders],
+  )
 
   const filteredOrders = useMemo(() => {
-    const source = statusFilter === 'done' ? doneOrders : myOrders
+    if (tab === 'available') {
+      return availableOrders
+    }
+
+    const source = tab === 'done' ? doneOrders : myOrders
+    const normalizedQuery = query.trim().toLowerCase()
 
     return source.filter((order) => {
-      const searchMatch = `${order.id} ${order.customerName} ${order.address} ${order.customerPhone}`
-        .toLowerCase()
-        .includes(query.toLowerCase())
+      const searchMatch =
+        !normalizedQuery ||
+        `${order.id} ${order.customerName} ${order.address} ${order.customerPhone} ${order.businessName ?? ''}`
+          .toLowerCase()
+          .includes(normalizedQuery)
 
       const statusMatch =
-        statusFilter === 'all' ||
-        (statusFilter === 'active' && (order.status === 'pending' || order.status === 'on_the_way')) ||
-        (statusFilter === 'done' && order.status === 'delivered') ||
-        (statusFilter === 'problem' &&
-          (order.status === 'failed' ||
-            order.status === 'canceled_under_21' ||
-            order.status === 'canceled_client_rejected'))
+        tab === 'all' ||
+        (tab === 'my' && isActiveOrder(order)) ||
+        (tab === 'done' && order.status === 'delivered') ||
+        (tab === 'problem' && isProblemOrder(order))
 
       return searchMatch && statusMatch
     })
-  }, [myOrders, doneOrders, query, statusFilter])
+  }, [tab, availableOrders, myOrders, doneOrders, query])
 
-  const activeCount = useMemo(() => {
-    return myOrders.filter((order) => order.status === 'pending' || order.status === 'on_the_way').length
-  }, [myOrders])
+  const tabs: Array<{ key: OrdersTab; label: string; count?: number }> = [
+    { key: 'available', label: 'Доступные', count: cityId ? availableOrders.length : undefined },
+    { key: 'my', label: 'Мои', count: activeOrders.length },
+    { key: 'done', label: 'Выданы' },
+    { key: 'problem', label: 'Проблемы', count: problemCount || undefined },
+    { key: 'all', label: 'Все', count: myOrders.length || undefined },
+  ]
 
-  const handleResetFilters = (): void => {
-    setQuery('')
-    setStatusFilter('active')
+  const handleTakeOrder = async (orderId: string): Promise<void> => {
+    if (takingOrderId) {
+      return
+    }
+
+    setTakingOrderId(orderId)
+
+    try {
+      const result = await takeOrder(orderId)
+      message.success(result.alreadyDone ? result.message || 'Заказ уже у вас' : 'Заказ взят в доставку')
+      refreshMyOrders().catch(ignore)
+    } catch (error) {
+      showError(getApiErrorMessage(error, 'Не удалось взять заказ в доставку'), { error })
+      // 409: заказ забрал другой курьер — показываем актуальный список.
+      if (cityId) {
+        refreshAvailableOrders(cityId).catch(ignore)
+      }
+    } finally {
+      setTakingOrderId(null)
+    }
   }
+
+  const handleShiftToggle = (): void => {
+    if (isShiftLoading) {
+      return
+    }
+
+    if (!activeShift) {
+      openShift()
+        .then(() => message.success('Смена открыта'))
+        .catch((error) => {
+          showError(useShiftsStore.getState().errorMessage ?? 'Не удалось открыть смену', { error })
+        })
+      return
+    }
+
+    modal.confirm({
+      title: 'Закрыть смену?',
+      content: 'Закройте смену, когда закончили работу. Открыть её снова можно здесь же.',
+      okText: 'Закрыть смену',
+      cancelText: 'Остаться',
+      centered: true,
+      onOk: async () => {
+        try {
+          await closeShift()
+          message.success('Смена закрыта')
+        } catch (error) {
+          showError(useShiftsStore.getState().errorMessage ?? 'Не удалось закрыть смену', { error })
+        }
+      },
+    })
+  }
+
+  const isListLoading = isLoading && !filteredOrders.length
 
   return (
     <div className="screen">
       <section className="screen-hero screen-hero--compact">
-        <span className="eyebrow">Доставки</span>
-        <h1 className="screen-title screen-title--sm">{activeCount ? `${activeCount} активных` : 'Нет активных'}</h1>
-        <p className="screen-copy">
-          Откройте заказ, позвоните клиенту или постройте маршрут без лишних переходов.
+        <div className="page-head">
+          <h1 className="page-title">Заказы</h1>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(activeShift)}
+            className="shift-switch"
+            disabled={isShiftLoading}
+            onClick={handleShiftToggle}
+          >
+            На смене
+            <span className="shift-switch__track" aria-hidden="true">
+              <span className="shift-switch__thumb" />
+            </span>
+          </button>
+        </div>
+        <p className="page-sub">
+          {cityName ?? 'Город не выбран'} · {isOnline ? 'обновляется само' : 'нет сети, показаны сохранённые'}
         </p>
       </section>
 
-      <Space direction="vertical" style={{ width: '100%' }}>
-        <Input.Search
-          className="touch-action"
-          placeholder="Имя, адрес, телефон или ID"
-          allowClear
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <Segmented
-          className="touch-action"
-          block
-          options={statusFilterOptions}
-          value={statusFilter}
-          onChange={(value) => setStatusFilter(value as StatusFilter)}
-        />
-      </Space>
+      {currentOrder && tab !== 'my' ? (
+        <Link to={`/orders/${currentOrder.id}`} className="active-banner">
+          <span className="active-banner__dot" aria-hidden="true" />
+          <span className="active-banner__body">
+            <span className="active-banner__title">
+              {currentOrder.status === 'on_the_way' ? 'Заказ в пути' : 'Заказ ждёт вас'} · № {currentOrder.id}
+            </span>
+            <span className="active-banner__text">{currentOrder.address}</span>
+          </span>
+          <RightOutlined aria-hidden="true" />
+        </Link>
+      ) : null}
 
-      {statusFilter === 'done' && (
-        <p className="screen-copy">
-          {deliveredStats.totalDelivered
-            ? `${deliveredByShiftId ? `За смену №${deliveredByShiftId}` : 'За месяц'} оплачено ${deliveredStats.totalDelivered} заказов на ${deliveredStats.totalEarnings}`
-            : deliveredByShiftId
-              ? `За смену №${deliveredByShiftId} оплаченных заказов нет`
-              : 'За текущий месяц доставленных заказов нет'}
-        </p>
-      )}
+      <div className="list-tools">
+        <div className="u-tabs" role="tablist" aria-label="Списки заказов">
+          {tabs.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.key}
+              className="u-tab"
+              onClick={() => setTab(item.key)}
+            >
+              {item.label}
+              {item.count !== undefined ? <span className="u-tab__count">{item.count}</span> : null}
+            </button>
+          ))}
+        </div>
 
-      {isLoading ? (
+        {tab !== 'available' ? (
+          <Input
+            allowClear
+            prefix={<SearchOutlined aria-hidden="true" />}
+            placeholder="Имя, адрес, телефон или №"
+            aria-label="Поиск по заказам"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        ) : null}
+
+        {tab === 'done' ? (
+          <p className="list-note">
+            {deliveredStats.totalDelivered
+              ? `${deliveredByShiftId ? `За смену № ${deliveredByShiftId}` : 'За месяц'} оплачено ${deliveredStats.totalDelivered} заказов на ${deliveredStats.totalEarnings} ₸`
+              : deliveredByShiftId
+                ? `За смену № ${deliveredByShiftId} оплаченных заказов нет`
+                : 'За текущий месяц доставленных заказов нет'}
+          </p>
+        ) : null}
+      </div>
+
+      {tab === 'available' && !cityId ? (
         <div className="empty-state">
+          <h2 className="empty-state__title">Город не выбран</h2>
+          <p className="empty-state__text">Укажите город в профиле — по нему подбираются доступные заказы.</p>
+          <Button className="touch-action secondary-action" onClick={() => navigate('/profile')}>
+            Открыть профиль
+          </Button>
+        </div>
+      ) : isListLoading ? (
+        <div className="empty-state" aria-busy="true">
           <Spin />
-          <p className="empty-state__text">Загружаем доставки</p>
+          <p className="empty-state__text">Загружаем заказы</p>
         </div>
       ) : filteredOrders.length ? (
-        <Space direction="vertical" style={{ width: '100%' }}>
+        <div className="order-list">
           {filteredOrders.map((order) => (
-            <OrderCard key={order.id} order={order} />
+            <OrderCard
+              key={order.id}
+              order={order}
+              variant={tab === 'available' ? 'available' : 'mine'}
+              onTakeOrder={tab === 'available' ? (orderId) => void handleTakeOrder(orderId) : undefined}
+              isTaking={takingOrderId === order.id}
+              takeDisabled={Boolean(takingOrderId) || !isOnline}
+            />
           ))}
-        </Space>
+        </div>
+      ) : tab === 'available' ? (
+        <div className="empty-state">
+          <h2 className="empty-state__title">Свободных заказов нет</h2>
+          <p className="empty-state__text">Список обновляется сам — новый заказ появится здесь.</p>
+        </div>
+      ) : tab === 'my' && !query ? (
+        <div className="empty-state">
+          <h2 className="empty-state__title">Активных заказов нет</h2>
+          <p className="empty-state__text">Возьмите заказ из списка доступных.</p>
+          <Button className="touch-action secondary-action" onClick={() => setTab('available')}>
+            Смотреть доступные
+          </Button>
+        </div>
       ) : (
         <div className="empty-state">
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={null} />
           <h2 className="empty-state__title">Здесь пока пусто</h2>
-          <p className="empty-state__text">Проверьте другой фильтр или очистите поиск.</p>
-          <Button className="touch-action secondary-action" onClick={handleResetFilters}>
-            Сбросить фильтр
-          </Button>
+          <p className="empty-state__text">Проверьте другой список или очистите поиск.</p>
+          {query ? (
+            <Button className="touch-action secondary-action" onClick={() => setQuery('')}>
+              Очистить поиск
+            </Button>
+          ) : null}
         </div>
       )}
     </div>

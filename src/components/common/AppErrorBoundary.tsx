@@ -128,7 +128,7 @@ export class AppErrorBoundary extends Component<Props, State> {
       <main className="app-shell">
         <div className="page-container" style={{ minHeight: '100vh', justifyContent: 'center', padding: 16 }}>
           <section className="empty-state">
-            <span className="eyebrow">Ошибка приложения</span>
+            <span className="label">Ошибка приложения</span>
             <h1 className="empty-state__title">Экран не загрузился</h1>
             
             {(errorMessage || errorStack || errorDetails) && (
@@ -137,16 +137,10 @@ export class AppErrorBoundary extends Component<Props, State> {
                 showIcon
                 message={import.meta.env.DEV ? "Полные детали ошибки:" : "Детали ошибки:"}
                 description={
-                  <pre style={{ 
-                    whiteSpace: 'pre-wrap', 
-                    wordBreak: 'break-all',
-                    fontSize: import.meta.env.DEV ? 11 : 12,
-                    maxHeight: import.meta.env.DEV ? 400 : 200,
-                    overflow: 'auto',
-                    background: 'rgba(0,0,0,0.1)',
-                    padding: 8,
-                    borderRadius: 4
-                  }}>
+                  <pre
+                    className="error-details"
+                    style={{ fontSize: import.meta.env.DEV ? 11 : 12, maxHeight: import.meta.env.DEV ? 400 : 200 }}
+                  >
                     {errorMessage}
                     {errorStack ? `
 

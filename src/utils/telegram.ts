@@ -46,3 +46,8 @@ export async function getTelegramInitData(): Promise<string> {
 
   return webApp.initData
 }
+
+/** Открыто ли приложение как Telegram Mini App (есть initData). */
+export function isTelegramMiniApp(): boolean {
+  return Boolean(getTelegramWebApp()?.initData)
+}

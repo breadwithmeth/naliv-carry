@@ -108,3 +108,16 @@ export const useCourierStore = create<CourierState>()(
     },
   ),
 )
+
+/**
+ * Город курьера для GET /courier/orders/available?city= и GET /courier/events?city=.
+ * Приоритет — город из профиля (/courier/profile), затем выбранный/первый из /courier/cities
+ * (selectedCityId — так город передавался в список доступных заказов раньше).
+ */
+export function selectCourierCityId(state: Pick<CourierState, 'profileInfo' | 'selectedCityId'>): number | null {
+  const profileCityId = state.profileInfo?.city?.city_id
+  if (typeof profileCityId === 'number' && profileCityId > 0) {
+    return profileCityId
+  }
+  return state.selectedCityId && state.selectedCityId > 0 ? state.selectedCityId : null
+}

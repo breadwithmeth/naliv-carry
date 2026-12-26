@@ -2,9 +2,15 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import legacy from '@vitejs/plugin-legacy'
 import { VitePWA } from 'vite-plugin-pwa'
+import { legacyCssCompat } from './build/legacyCssCompat'
 
 // https://vite.dev/config/
 export default defineConfig({
+  css: {
+    postcss: {
+      plugins: [legacyCssCompat()],
+    },
+  },
   server: {
     proxy: {
       '/api': {
@@ -18,6 +24,9 @@ export default defineConfig({
     legacy({
       targets: ['iOS >= 12', 'Android >= 5', 'Chrome >= 49', 'Firefox >= 52', 'Safari >= 12'],
       additionalLegacyPolyfills: ['regenerator-runtime/runtime'],
+      // Современная сборка (ES-модули) идёт и в WebView начиная с Chrome 64 / iOS 12: полифиллы
+      // для неё подбираются по тому, что реально используется в коде, а не весь core-js.
+      modernPolyfills: true,
     }),
     VitePWA({
       registerType: 'autoUpdate',
@@ -31,8 +40,8 @@ export default defineConfig({
         short_name: 'NalivCarry',
         description: 'Мобильное приложение курьера Naliv Carry',
         lang: 'ru',
-        theme_color: '#0A0A0A',
-        background_color: '#0A0A0A',
+        theme_color: '#141314',
+        background_color: '#141314',
         display: 'standalone',
         display_override: ['standalone', 'minimal-ui'],
         orientation: 'portrait',
@@ -56,6 +65,9 @@ export default defineConfig({
       },
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
+        // Legacy-бандлы нужны только очень старым WebView, они загрузят их по сети.
+        // Без этого при первом открытии service worker скачивал обе сборки (~3 МБ).
+        globIgnores: ['**/*-legacy-*.js'],
       },
       devOptions: {
         enabled: false,

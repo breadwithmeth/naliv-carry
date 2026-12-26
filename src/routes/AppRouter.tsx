@@ -3,9 +3,12 @@ import { Navigate, Route, BrowserRouter, HashRouter, Routes, useLocation } from 
 import { Spin } from 'antd'
 import { CourierLayout } from '../components/layout/CourierLayout'
 import { useBootstrapSession } from '../hooks/useBootstrapSession'
+import { useCourierLocationTracking } from '../hooks/useCourierLocationTracking'
+import { useCourierRealtime } from '../hooks/useCourierRealtime'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { useSyncQueue } from '../hooks/useSyncQueue'
 import { useTelegramBackButton } from '../hooks/useTelegramMiniApp'
+import { useAuthStore } from '../store/authStore'
 import { ProtectedRoute } from './ProtectedRoute'
 
 const CallHandlerPage = lazy(() => import('../pages/CallHandlerPage').then((m) => ({ default: m.CallHandlerPage })))
@@ -34,16 +37,29 @@ function TelegramBackButtonSync() {
   return null
 }
 
+/**
+ * Фоновые сервисы авторизованного курьера: SSE/поллинг заказов и отслеживание геопозиции.
+ * Рендерится только при isAuthenticated — выход из аккаунта размонтирует компонент,
+ * что закрывает SSE-поток и снимает watchPosition.
+ */
+function CourierBackgroundServices() {
+  useCourierRealtime()
+  useCourierLocationTracking()
+  return null
+}
+
 export function AppRouter() {
   useBootstrapSession()
   useOnlineStatus()
   useSyncQueue()
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
 
   const Router = String(import.meta.env.VITE_ROUTER_MODE ?? 'browser') === 'hash' ? HashRouter : BrowserRouter
 
   return (
     <Router>
       <TelegramBackButtonSync />
+      {isAuthenticated ? <CourierBackgroundServices /> : null}
       <Suspense fallback={<RouteFallback />}>
         <Routes>
         <Route path="/login" element={<LoginPage />} />

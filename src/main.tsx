@@ -1,5 +1,5 @@
-import 'core-js/stable'
-import 'regenerator-runtime/runtime'
+// Полифиллы подключает @vitejs/plugin-legacy (modernPolyfills + legacy-сборка) по фактическому
+// использованию; полный core-js здесь раздувал современный бандл для всех.
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import 'antd/dist/reset.css'

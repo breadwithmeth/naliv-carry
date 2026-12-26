@@ -110,8 +110,13 @@ export async function loginCourierByStoredToken(token: string): Promise<CourierT
     return await loginCourierByToken(token)
   } catch (error) {
     if (axios.isAxiosError(error) && error.response?.status === 404) {
-      const response = await apiClient.get<ApiResponse<CourierProfileData>>('/courier/auth/profile')
+      // Токен передаём явно: при ручном входе или входе по ссылке его ещё нет в хранилище,
+      // и интерсептор подставил бы старый (или никакой).
+      const response = await apiClient.get<ApiResponse<CourierProfileData>>('/courier/auth/profile', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
       const data = unwrapApiResponse(response.data)
+      setCourierToken(token)
       const courier: TelegramCourier = {
         courier_id: data.employee.courier_id ?? Number(data.employee.workforce_employee_id ?? 0),
         login: data.employee.login,

@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
+import { useThemeStore, detectSystemTheme } from '../store/themeStore'
+import { palettes, type ThemeMode } from '../theme/tokens'
 import { getTelegramWebApp } from '../utils/telegram'
-
-const TELEGRAM_APP_BACKGROUND = '#0A0A0A'
 
 function applyTelegramViewport(webApp: TelegramWebApp): void {
   if (typeof webApp.viewportHeight === 'number' && webApp.viewportHeight > 0) {
@@ -30,8 +30,6 @@ export function useTelegramMiniApp(): void {
     try {
       webApp.ready?.()
       webApp.expand?.()
-      webApp.setHeaderColor?.(TELEGRAM_APP_BACKGROUND)
-      webApp.setBackgroundColor?.(TELEGRAM_APP_BACKGROUND)
       applyTelegramViewport(webApp)
 
       if (!webApp.isVersionAtLeast || webApp.isVersionAtLeast('7.7')) {
@@ -68,6 +66,15 @@ export function useTelegramBackButton(pathname: string): void {
       return
     }
 
+    // BackButton появилась в Bot API 6.1; в 6.0 вызовы только сыплют предупреждениями.
+    try {
+      if (webApp?.isVersionAtLeast && !webApp.isVersionAtLeast('6.1')) {
+        return
+      }
+    } catch {
+      return
+    }
+
     const isNestedRoute = NESTED_ROUTE_PATTERNS.some((pattern) => pattern.test(pathname))
 
     if (!isNestedRoute) {
@@ -99,4 +106,105 @@ export function useTelegramBackButton(pathname: string): void {
       }
     }
   }, [pathname])
+}
+
+/** Цвета шапки/фона Telegram и meta theme-color под текущую тему приложения. */
+export function applyThemeChrome(mode: ThemeMode): void {
+  const color = palettes[mode].bg
+
+  try {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color)
+  } catch {
+    // ignore
+  }
+
+  const webApp = getTelegramWebApp()
+  if (!webApp) {
+    return
+  }
+
+  const atLeast = (version: string) => {
+    try {
+      return !webApp.isVersionAtLeast || webApp.isVersionAtLeast(version)
+    } catch {
+      return false
+    }
+  }
+
+  // Каждый вызов отдельно: в старых клиентах один неподдержанный метод бросает исключение,
+  // и остальные цвета не применялись бы.
+  try {
+    // Произвольный цвет шапки — с Bot API 6.9; в 6.1–6.8 принимаются только ключи темы.
+    if (atLeast('6.9')) {
+      webApp.setHeaderColor?.(color)
+    } else if (atLeast('6.1')) {
+      webApp.setHeaderColor?.('bg_color')
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    if (atLeast('6.1')) {
+      webApp.setBackgroundColor?.(color)
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    if (atLeast('7.10')) {
+      webApp.setBottomBarColor?.(palettes[mode].surface1)
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Следит за темой Telegram (themeChanged) и системы (prefers-color-scheme).
+ * Если курьер выбрал тему сам, store её сохраняет и системные изменения не применяет.
+ */
+export function useSystemThemeSync(): void {
+  const setSystemTheme = useThemeStore((state) => state.setSystemTheme)
+
+  useEffect(() => {
+    const sync = () => setSystemTheme(detectSystemTheme())
+    sync()
+
+    const webApp = getTelegramWebApp()
+    let media: MediaQueryList | null = null
+
+    try {
+      webApp?.onEvent?.('themeChanged', sync)
+    } catch {
+      // ignore
+    }
+
+    try {
+      media = window.matchMedia?.('(prefers-color-scheme: light)') ?? null
+      if (media?.addEventListener) {
+        media.addEventListener('change', sync)
+      } else {
+        media?.addListener?.(sync)
+      }
+    } catch {
+      media = null
+    }
+
+    return () => {
+      try {
+        webApp?.offEvent?.('themeChanged', sync)
+      } catch {
+        // ignore
+      }
+      try {
+        if (media?.removeEventListener) {
+          media.removeEventListener('change', sync)
+        } else {
+          media?.removeListener?.(sync)
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }, [setSystemTheme])
 }

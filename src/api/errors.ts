@@ -345,3 +345,22 @@ export function getFullErrorText(error: unknown): string {
 export function decodeReactErrorMessage(message: string): string | null {
   return decodeReactError(message)
 }
+
+const RETRYABLE_HTTP_STATUSES = new Set([408, 429])
+
+/**
+ * Стоит ли повторять запрос позже: сетевая ошибка/таймаут (нет ответа), 5xx, 408, 429.
+ * Остальные HTTP-ответы (4xx, включая 409) — окончательный отказ сервера.
+ */
+export function isRetryableRequestError(error: unknown): boolean {
+  if (error instanceof AxiosError) {
+    const status = error.response?.status
+    if (status === undefined) {
+      // Нет ответа сервера: обрыв сети, таймаут, CORS/SW Response.error().
+      return true
+    }
+    return status >= 500 || RETRYABLE_HTTP_STATUSES.has(status)
+  }
+
+  return false
+}

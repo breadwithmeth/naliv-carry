@@ -26,7 +26,7 @@ export function useSnackbar() {
       notification.error({
         message: options?.title ?? 'Ошибка',
         description: fullDescription,
-        placement: 'bottomRight',
+        placement: 'top',
         duration: options?.duration ?? 4,
         showProgress: true,
         pauseOnHover: true,
