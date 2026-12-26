@@ -16,6 +16,7 @@ import {
 import { isRetryableRequestError } from '../api/errors'
 import type { CancelOrderData, DeliveryStatus, Order, OrderActionResult, ReleaseOrderBody } from '../types/models'
 import { enqueueStatusUpdate } from '../utils/offlineQueue'
+import { safePersistStorage } from '../utils/persistStorage'
 
 type OrdersViewMode = 'my' | 'available' | 'delivered'
 
@@ -46,6 +47,8 @@ interface OrdersState {
     limit?: number
   }) => Promise<void>
   fetchOrderById: (orderId: string) => Promise<Order | null>
+  /** Показать заказ сразу из уже загруженных списков, пока грузятся подробности. */
+  previewOrder: (orderId: string) => boolean
   /** Фоновое обновление «моих доставок» (SSE/поллинг): без спиннера и без смены mode. */
   refreshMyOrders: () => Promise<void>
   /** Фоновое обновление доступных заказов города: без спиннера и без смены mode. */
@@ -130,6 +133,16 @@ function resolveCanceledStatus(
     timestamp: data?.new_status?.timestamp ?? new Date().toISOString(),
     alreadyCanceled: data?.already_canceled === true,
   }
+}
+
+const PERSISTED_ORDERS_LIMIT = 20
+
+/** Заказ без тяжёлых полей (товары, история, расчёт) — для списка и хранилища. */
+function toListOrder(order: Order): Order {
+  const { items, statusHistory, costSummary, ...rest } = order
+  void statusHistory
+  void costSummary
+  return { ...rest, itemsCount: order.itemsCount ?? items?.length }
 }
 
 let refreshMyOrdersInFlight: Promise<void> | null = null
@@ -227,16 +240,38 @@ export const useOrdersStore = create<OrdersState>()(
       fetchOrderById: async (orderId: string) => {
         try {
           const order = await getOrderById(orderId)
-          set((state) => ({
-            selectedOrder: order,
-            orders: normalizeOrders(state.orders).some((item) => item.id === order.id)
-              ? normalizeOrders(state.orders)
-              : [...normalizeOrders(state.orders), order],
-          }))
+          set((state) => {
+            const orders = normalizeOrders(state.orders)
+            const exists = orders.some((item) => item.id === order.id)
+            // Взятый курьером заказ сразу появляется в «моих»; прочие открытые
+            // заказы в список не дописываем — иначе он растёт без предела.
+            const nextOrders = exists
+              ? orders.map((item) => (item.id === order.id ? { ...item, ...toListOrder(order) } : item))
+              : order.status === 'on_the_way'
+                ? [...orders, toListOrder(order)]
+                : orders
+            return { selectedOrder: order, orders: nextOrders }
+          })
           return order
         } catch {
           return null
         }
+      },
+      previewOrder: (orderId: string) => {
+        const state = get()
+        if (state.selectedOrder?.id === orderId) {
+          return true
+        }
+        const found = [
+          ...normalizeOrders(state.orders),
+          ...normalizeOrders(state.availableOrders),
+          ...normalizeOrders(state.deliveredOrders),
+        ].find((order) => order.id === orderId)
+        if (!found) {
+          return false
+        }
+        set({ selectedOrder: found })
+        return true
       },
       refreshMyOrders: () => {
         if (refreshMyOrdersInFlight) {
@@ -465,6 +500,16 @@ export const useOrdersStore = create<OrdersState>()(
     }),
     {
       name: 'naliv-carry-orders',
+      storage: safePersistStorage,
+      // v2: храним только короткий список «моих» заказов без товаров и истории.
+      version: 2,
+      migrate: (persistedState) => {
+        const persisted = (persistedState ?? {}) as PersistedOrdersState
+        return {
+          orders: normalizeOrders(persisted.orders).slice(0, PERSISTED_ORDERS_LIMIT).map(toListOrder),
+          mode: persisted.mode,
+        } as unknown as OrdersState
+      },
       merge: (persistedState, currentState) => {
         const persisted = persistedState as PersistedOrdersState
         return {
@@ -480,13 +525,8 @@ export const useOrdersStore = create<OrdersState>()(
         }
       },
       partialize: (state) => ({
-        orders: state.orders,
-        availableOrders: state.availableOrders,
-        deliveredOrders: state.deliveredOrders,
+        orders: normalizeOrders(state.orders).slice(0, PERSISTED_ORDERS_LIMIT).map(toListOrder),
         mode: state.mode,
-        page: state.page,
-        limit: state.limit,
-        total: state.total,
       }),
     },
   ),

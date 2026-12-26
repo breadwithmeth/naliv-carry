@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { safePersistStorage } from '../utils/persistStorage'
 import {
   getCities,
   getCourierLocation,
@@ -102,6 +103,7 @@ export const useCourierStore = create<CourierState>()(
     }),
     {
       name: 'naliv-carry-courier',
+      storage: safePersistStorage,
       partialize: (state) => ({
         selectedCityId: state.selectedCityId,
       }),

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { safePersistStorage } from '../utils/persistStorage'
 import type { ThemeMode } from '../theme/tokens'
 import { getTelegramWebApp } from '../utils/telegram'
 
@@ -62,6 +63,7 @@ export const useThemeStore = create<ThemeState>()(
     }),
     {
       name: 'naliv-carry-theme',
+      storage: safePersistStorage,
       version: 1,
       // v0 хранил { theme: 'dark' } по умолчанию, хотя переключателя в интерфейсе не было —
       // считаем, что курьер тему не выбирал.

@@ -25,8 +25,11 @@ export function safeGetItem(key: string): string | null {
  * setItem that never throws. On QuotaExceededError it tries sessionStorage,
  * then the in-memory map, and also evicts known non-critical keys from
  * localStorage to retry there. Token (auth) keys must survive the longest.
+ *
+ * `evict: false` — for caches that are rewritten often (persisted stores):
+ * they must never wipe the error log or the offline status queue.
  */
-export function safeSetItem(key: string, value: string): boolean {
+export function safeSetItem(key: string, value: string, options: { evict?: boolean } = {}): boolean {
   try {
     window.localStorage.setItem(key, value)
     return true
@@ -37,7 +40,7 @@ export function safeSetItem(key: string, value: string): boolean {
   }
 
   // Free space in localStorage by evicting known non-critical keys, retry once.
-  const EVICTABLE_KEYS = ['app_error_log', 'naliv-carry-offline-queue']
+  const EVICTABLE_KEYS = options.evict === false ? [] : ['app_error_log', 'naliv-carry-offline-queue']
   for (const evictKey of EVICTABLE_KEYS) {
     if (evictKey === key) continue
     try {

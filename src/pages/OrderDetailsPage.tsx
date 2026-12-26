@@ -6,7 +6,7 @@ import {
   SendOutlined,
   WhatsAppOutlined,
 } from '@ant-design/icons'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { getApiErrorMessage } from '../api/errors'
 import { callClient } from '../api/courierApi'
@@ -81,6 +81,7 @@ export function OrderDetailsPage() {
   const { orderId } = useParams()
   const navigate = useNavigate()
   const fetchOrderById = useOrdersStore((state) => state.fetchOrderById)
+  const previewOrder = useOrdersStore((state) => state.previewOrder)
   const takeOrder = useOrdersStore((state) => state.takeOrder)
   const deliverOrder = useOrdersStore((state) => state.deliverOrder)
   const confirmDeliveryCode = useOrdersStore((state) => state.confirmDeliveryCode)
@@ -107,6 +108,14 @@ export function OrderDetailsPage() {
   const [isReleasingOrder, setIsReleasingOrder] = useState(false)
   const [isCalling, setIsCalling] = useState(false)
   const { showError } = useSnackbar()
+
+  // Заказ из уже загруженного списка показываем до первой отрисовки,
+  // подробности (товары, история) догружаются в фоне.
+  useLayoutEffect(() => {
+    if (orderId && previewOrder(orderId)) {
+      setIsBusy(false)
+    }
+  }, [orderId, previewOrder])
 
   useEffect(() => {
     if (!orderId) {
