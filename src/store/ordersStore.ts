@@ -31,7 +31,9 @@ interface OrdersState {
   total: number
   deliveredStats: {
     totalDelivered: number
+    /** Доставка + чаевые */
     totalEarnings: number
+    totalTips: number
     avgDeliveryPrice: number
   }
   fetchOrders: (page?: number, limit?: number) => Promise<void>
@@ -164,6 +166,7 @@ export const useOrdersStore = create<OrdersState>()(
       deliveredStats: {
         totalDelivered: 0,
         totalEarnings: 0,
+        totalTips: 0,
         avgDeliveryPrice: 0,
       },
       setMode: (mode) => set({ mode }),
@@ -213,6 +216,7 @@ export const useOrdersStore = create<OrdersState>()(
             deliveredStats: {
               totalDelivered: response.statistics.total_delivered,
               totalEarnings: response.statistics.total_earnings,
+              totalTips: response.statistics.total_tips ?? 0,
               avgDeliveryPrice: response.statistics.avg_delivery_price,
             },
           })

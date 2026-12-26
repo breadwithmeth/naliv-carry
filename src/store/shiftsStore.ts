@@ -2,7 +2,7 @@ import { AxiosError } from 'axios'
 import { create } from 'zustand'
 import { getDeliveredOrders } from '../api/ordersApi'
 import { getShifts, startShift, stopShift } from '../api/courierApi'
-import type { CourierShift, ShiftDeliverySummary } from '../types/models'
+import type { CourierShift, ShiftDeliverySummary, StopShiftResult } from '../types/models'
 
 interface ShiftsState {
   shifts: CourierShift[]
@@ -12,7 +12,8 @@ interface ShiftsState {
   errorMessage: string | null
   summaries: Record<string, ShiftDeliverySummary>
   openShift: () => Promise<void>
-  closeShift: () => Promise<void>
+  /** Закрывает смену; в результате — документ смены, если бэкенд успел его сформировать. */
+  closeShift: () => Promise<StopShiftResult>
   loadShifts: () => Promise<void>
   calculateShiftDeliveries: () => Promise<void>
 }
@@ -61,9 +62,15 @@ export const useShiftsStore = create<ShiftsState>((set, get) => ({
   closeShift: async () => {
     set({ isLoading: true, errorMessage: null })
     try {
-      await stopShift()
-      await get().loadShifts()
-      await get().calculateShiftDeliveries()
+      const result = await stopShift()
+      // Смена уже закрыта: ошибка обновления списка не должна выглядеть как ошибка закрытия.
+      try {
+        await get().loadShifts()
+        await get().calculateShiftDeliveries()
+      } catch {
+        // Список обновится при следующем открытии экрана.
+      }
+      return result
     } catch (error) {
       set({ errorMessage: mapError(error) })
       throw error
@@ -112,6 +119,7 @@ export const useShiftsStore = create<ShiftsState>((set, get) => ({
               shiftId: shift.id,
               deliveries: delivered.statistics.total_delivered,
               earnings: delivered.statistics.total_earnings,
+              tips: delivered.statistics.total_tips ?? 0,
               avgDeliveryPrice: delivered.statistics.avg_delivery_price,
             } as ShiftDeliverySummary
           } catch {
@@ -119,6 +127,7 @@ export const useShiftsStore = create<ShiftsState>((set, get) => ({
               shiftId: shift.id,
               deliveries: 0,
               earnings: 0,
+              tips: 0,
               avgDeliveryPrice: 0,
             } as ShiftDeliverySummary
           }

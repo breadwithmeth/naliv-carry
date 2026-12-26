@@ -1,4 +1,4 @@
-import { ArrowLeftOutlined, ReloadOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined, FileTextOutlined, ReloadOutlined } from '@ant-design/icons'
 import { AxiosError } from 'axios'
 import { Button, Empty, Spin, Table } from 'antd'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -57,6 +57,7 @@ export function ShiftPaymentStatsPage() {
     total_delivered: number
     total_credited_cancellations?: number
     total_earnings: number
+    total_tips?: number
     avg_delivery_price: number
   } | null>(null)
   const { showError } = useSnackbar()
@@ -140,6 +141,16 @@ export function ShiftPaymentStatsPage() {
             Смены
           </Button>
         </div>
+        {numericShiftId !== undefined && deliveredShiftReport?.shift.isClosed ? (
+          <Button
+            block
+            className="touch-action secondary-action"
+            icon={<FileTextOutlined />}
+            onClick={() => navigate(`/shifts/documents?shiftId=${numericShiftId}`)}
+          >
+            Документы смены
+          </Button>
+        ) : null}
       </section>
 
       <section className="metric-grid" aria-label="Итоги оплат" aria-busy={isLoading}>
@@ -188,6 +199,11 @@ export function ShiftPaymentStatsPage() {
               <span className="metric__value num">{formatMoney(deliveredStats?.total_earnings ?? 0)}</span>
               {isDeliveredShiftOpen ? <span className="metric__note">смена ещё идёт</span> : null}
             </div>
+            <div className={isDeliveredShiftOpen ? 'metric metric--provisional' : 'metric'}>
+              <span className="metric__label">Чаевые</span>
+              <span className="metric__value num">{formatMoney(deliveredStats?.total_tips ?? 0)}</span>
+              {isDeliveredShiftOpen ? <span className="metric__note">смена ещё идёт</span> : null}
+            </div>
             <div className="metric">
               <span className="metric__label">За доставку</span>
               <span className="metric__value num">{formatMoney(deliveredStats?.avg_delivery_price ?? 0)}</span>
@@ -202,6 +218,7 @@ export function ShiftPaymentStatsPage() {
               </div>
               {deliveredOrders.map((order) => {
                 const fee = getFiniteNumber(order.deliveryPrice) ?? 0
+                const tips = getFiniteNumber(order.courierTips) ?? 0
                 const statusName = order.statusName && order.statusName !== 'Доставлен' ? order.statusName : null
                 return (
                   <div key={order.id} className="delivery-row">
@@ -209,7 +226,9 @@ export function ShiftPaymentStatsPage() {
                     <span className="delivery-row__main">
                       <span className="delivery-row__title">{order.address || order.customerName || `№ ${order.id}`}</span>
                       <span className="delivery-row__sub num">
-                        {[`№ ${order.id}`, order.paymentTypeName, statusName].filter(Boolean).join(' · ')}
+                        {[`№ ${order.id}`, order.paymentTypeName, statusName, tips > 0 ? `чаевые ${formatTenge(tips)}` : null]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </span>
                     </span>
                     <span className="delivery-row__side">

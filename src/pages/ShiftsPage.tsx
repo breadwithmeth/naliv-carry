@@ -1,7 +1,8 @@
 import { Button, Spin, message } from 'antd'
-import { RightOutlined } from '@ant-design/icons'
+import { FileTextOutlined, RightOutlined } from '@ant-design/icons'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useCloseShiftFlow } from '../hooks/useCloseShiftFlow'
 import { useSnackbar } from '../hooks/useSnackbar'
 import { useShiftsStore } from '../store/shiftsStore'
 import type { CourierShift } from '../types/models'
@@ -56,10 +57,10 @@ export function ShiftsPage() {
   const isCalculating = useShiftsStore((state) => state.isCalculating)
   const shiftsError = useShiftsStore((state) => state.errorMessage)
   const openShift = useShiftsStore((state) => state.openShift)
-  const closeShift = useShiftsStore((state) => state.closeShift)
   const loadShifts = useShiftsStore((state) => state.loadShifts)
   const calculateShiftDeliveries = useShiftsStore((state) => state.calculateShiftDeliveries)
   const { showError } = useSnackbar()
+  const { requestCloseShift, isChecking: isCheckingOrders } = useCloseShiftFlow()
   const [period, setPeriod] = useState<ShiftPeriod>('today')
 
   const periodShifts = useMemo(() => {
@@ -119,14 +120,6 @@ export function ShiftsPage() {
     }
   }
 
-  const handleCloseShift = async (): Promise<void> => {
-    try {
-      await closeShift()
-      message.success('Смена закрыта')
-    } catch (error) {
-      showError(useShiftsStore.getState().errorMessage ?? 'Не удалось закрыть смену', { error })
-    }
-  }
 
   const handleOpenShiftPaymentStats = (shiftId: string): void => {
     const searchParams = new URLSearchParams({ shiftId })
@@ -152,8 +145,8 @@ export function ShiftsPage() {
             <Button
               block
               className="touch-action danger-action"
-              loading={isShiftLoading}
-              onClick={() => void handleCloseShift()}
+              loading={isShiftLoading || isCheckingOrders}
+              onClick={() => void requestCloseShift()}
             >
               Закрыть смену
             </Button>
@@ -177,6 +170,14 @@ export function ShiftsPage() {
               Оплата текущей смены
             </Button>
           ) : null}
+          <Button
+            block
+            className="touch-action secondary-action"
+            icon={<FileTextOutlined />}
+            onClick={() => navigate('/shifts/documents')}
+          >
+            Документы смен
+          </Button>
         </div>
       </section>
 

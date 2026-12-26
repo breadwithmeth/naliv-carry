@@ -21,6 +21,12 @@ const ProfilePage = lazy(() => import('../pages/ProfilePage').then((m) => ({ def
 const ShiftPaymentStatsPage = lazy(() =>
   import('../pages/ShiftPaymentStatsPage').then((m) => ({ default: m.ShiftPaymentStatsPage })),
 )
+const ShiftDocumentPage = lazy(() =>
+  import('../pages/ShiftDocumentPage').then((m) => ({ default: m.ShiftDocumentPage })),
+)
+const ShiftDocumentsPage = lazy(() =>
+  import('../pages/ShiftDocumentsPage').then((m) => ({ default: m.ShiftDocumentsPage })),
+)
 const ShiftsPage = lazy(() => import('../pages/ShiftsPage').then((m) => ({ default: m.ShiftsPage })))
 
 function RouteFallback() {
@@ -126,6 +132,26 @@ export function AppRouter() {
           }
         />
         <Route path="/shifts/payment-stats" element={<Navigate to="/shifts/payment-report" replace />} />
+        <Route
+          path="/shifts/documents"
+          element={
+            <ProtectedRoute>
+              <CourierLayout>
+                <ShiftDocumentsPage />
+              </CourierLayout>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/shifts/documents/:documentId"
+          element={
+            <ProtectedRoute>
+              <CourierLayout>
+                <ShiftDocumentPage />
+              </CourierLayout>
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/profile"
           element={

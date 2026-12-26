@@ -28,6 +28,8 @@ export interface Order {
   statusCode?: number
   statusName?: string
   deliveryPrice?: number
+  /** Чаевые курьеру */
+  courierTips?: number
   totalCost?: number
   eta?: string
   latitude?: number
@@ -348,6 +350,144 @@ export interface ShiftActionData {
   shift: CourierShift
 }
 
+/** Итоги документа смены (суммы, закреплённые при закрытии смены). */
+export interface ShiftDocumentTotals {
+  ordersCount: number
+  deliveredOrders: number
+  creditedCancellations: number
+  autoClosedOrders: number
+  deliveryEarnings: number
+  tipsAmount: number
+  payoutTotal: number
+  cashOrdersCount: number
+  cashAmount: number
+  /** Наличные − выплата: > 0 — курьер сдаёт в кассу, < 0 — касса доплачивает. */
+  offset: number
+  courierToDeposit: number
+  companyToPay: number
+}
+
+export interface ShiftDocumentOrder {
+  orderId: number
+  businessName: string | null
+  status: number | null
+  statusName: string | null
+  paymentType: string | null
+  isCash: boolean
+  deliveryPay: number
+  tips: number
+  payout: number
+  cashAmount: number
+  /** Заказ закрыт автоматически через 12 ч: курьеру без оплаты. */
+  autoClosed: boolean
+}
+
+export interface ShiftDocumentPendingOrder {
+  orderId: number
+  businessName: string | null
+  status: number | null
+  statusName: string | null
+}
+
+export interface ShiftDocumentRelated {
+  documentId: number
+  title: string
+  createdAt: string | null
+}
+
+/** Строка списка документов смен. */
+export interface ShiftDocumentSummary {
+  documentId: number
+  title: string
+  shiftId: number | null
+  courierName: string | null
+  sequence: number
+  isSupplement: boolean
+  shiftStartedAt: string | null
+  shiftEndedAt: string | null
+  createdAt: string | null
+  totals: ShiftDocumentTotals
+  pendingOrdersCount: number
+}
+
+export interface ShiftDocument extends ShiftDocumentSummary {
+  orders: ShiftDocumentOrder[]
+  pendingOrders: ShiftDocumentPendingOrder[]
+  relatedDocuments: ShiftDocumentRelated[]
+}
+
+export interface ShiftDocumentsListData {
+  documents: ShiftDocumentSummary[]
+  pagination: {
+    page: number
+    limit: number
+    total: number
+    totalPages: number
+  }
+}
+
+/** Результат закрытия смены: документ может не сформироваться (тогда null — бэкенд повторит позже). */
+export interface StopShiftResult {
+  document: ShiftDocument | null
+  message: string | null
+}
+
+export interface BackendShiftDocumentTotals {
+  orders_count?: number
+  delivered_orders?: number
+  credited_cancellations?: number
+  auto_closed_orders?: number
+  delivery_earnings?: number
+  tips_amount?: number
+  payout_total?: number
+  cash_orders_count?: number
+  cash_amount?: number
+  offset?: number
+  courier_to_deposit?: number
+  company_to_pay?: number
+}
+
+export interface BackendShiftDocumentSummary {
+  document_id: number | string
+  title?: string | null
+  shift_id?: number | string | null
+  courier?: { courier_id?: number; name?: string | null } | null
+  sequence?: number | null
+  is_supplement?: boolean | null
+  shift_started_at?: string | null
+  shift_ended_at?: string | null
+  created_at?: string | null
+  totals?: BackendShiftDocumentTotals | null
+  pending_orders_count?: number | null
+}
+
+export interface BackendShiftDocument extends BackendShiftDocumentSummary {
+  orders?: Array<{
+    order_id: number | string
+    business_name?: string | null
+    status?: number | null
+    status_name?: string | null
+    payment_type?: string | null
+    is_cash?: boolean | null
+    delivery_pay?: number | null
+    tips?: number | null
+    payout?: number | null
+    cash_amount?: number | null
+    auto_closed?: boolean | null
+  }> | null
+  pending_orders?: Array<{
+    order_id: number | string
+    business_name?: string | null
+    status?: number | null
+    status_name?: string | null
+  }> | null
+  related_documents?: Array<{
+    document_id: number | string
+    title?: string | null
+    created_at?: string | null
+  }> | null
+}
+
 export interface ShiftsListData {
   employeeId: string
   shifts: CourierShift[]
@@ -357,7 +497,9 @@ export interface ShiftsListData {
 export interface ShiftDeliverySummary {
   shiftId: string
   deliveries: number
+  /** Доставка + чаевые */
   earnings: number
+  tips: number
   avgDeliveryPrice: number
 }
 
@@ -510,6 +652,8 @@ export interface BackendDeliveryOrder {
     name: string
   }
   delivery_price?: number
+  /** Чаевые курьеру (только в доставленных заказах) */
+  courier_tips?: number
   total_cost?: number
   status?: {
     status: number
@@ -547,7 +691,10 @@ export interface AvailableOrdersData {
 export interface DeliveredOrdersStatistics {
   total_delivered: number
   total_credited_cancellations?: number
+  /** Доставка + чаевые */
   total_earnings: number
+  /** Чаевые курьеру (входят в total_earnings); старый бэкенд поле не присылает */
+  total_tips?: number
   avg_delivery_price: number
 }
 

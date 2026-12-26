@@ -2,6 +2,7 @@ import {
   DashboardOutlined,
   EnvironmentOutlined,
   FieldTimeOutlined,
+  FileTextOutlined,
   FundProjectionScreenOutlined,
   MenuOutlined,
   OrderedListOutlined,
@@ -37,6 +38,7 @@ export function CourierLayout({ children }: Props) {
   const secondaryMenuItems = [
     { key: '/map', label: 'Карта точек', icon: <EnvironmentOutlined /> },
     { key: '/shifts/payment-report', label: 'Отчёт по оплатам', icon: <FundProjectionScreenOutlined /> },
+    { key: '/shifts/documents', label: 'Документы смен', icon: <FileTextOutlined /> },
   ]
 
   const handleNavigate = (path: string): void => {

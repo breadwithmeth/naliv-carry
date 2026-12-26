@@ -2,6 +2,7 @@ import { Button, Input, Spin, message } from 'antd'
 import { RightOutlined } from '@ant-design/icons'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useCloseShiftFlow } from '../hooks/useCloseShiftFlow'
 import { useSnackbar } from '../hooks/useSnackbar'
 import { useCourierStore } from '../store/courierStore'
 import { useOrdersStore } from '../store/ordersStore'
@@ -22,10 +23,10 @@ export function DashboardPage() {
   const isShiftLoading = useShiftsStore((state) => state.isLoading)
   const shiftsError = useShiftsStore((state) => state.errorMessage)
   const openShift = useShiftsStore((state) => state.openShift)
-  const closeShift = useShiftsStore((state) => state.closeShift)
   const loadShifts = useShiftsStore((state) => state.loadShifts)
   const [searchOrderId, setSearchOrderId] = useState('')
   const { showError } = useSnackbar()
+  const { requestCloseShift, isChecking: isCheckingOrders } = useCloseShiftFlow()
 
   const lastLocationMs = getDateTimeMs(location?.updated_at)
   const locationAgeMs = lastLocationMs ? PAGE_OPENED_AT_MS - lastLocationMs : null
@@ -84,14 +85,6 @@ export function DashboardPage() {
     }
   }
 
-  const handleCloseShift = async (): Promise<void> => {
-    try {
-      await closeShift()
-      message.success('Смена закрыта')
-    } catch (error) {
-      showError(useShiftsStore.getState().errorMessage ?? 'Не удалось закрыть смену', { error })
-    }
-  }
 
   return (
     <div className="screen">
@@ -232,8 +225,8 @@ export function DashboardPage() {
         <Button
           block
           className="touch-action danger-action"
-          loading={isShiftLoading}
-          onClick={() => void handleCloseShift()}
+          loading={isShiftLoading || isCheckingOrders}
+          onClick={() => void requestCloseShift()}
         >
           Закрыть смену
         </Button>

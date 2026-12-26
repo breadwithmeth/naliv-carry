@@ -1,9 +1,10 @@
-import { App, Button, Input, Spin, message } from 'antd'
+import { Button, Input, Spin, message } from 'antd'
 import { RightOutlined, SearchOutlined } from '@ant-design/icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { getApiErrorMessage } from '../api/errors'
 import { OrderCard } from '../features/orders/OrderCard'
+import { useCloseShiftFlow } from '../hooks/useCloseShiftFlow'
 import { useSnackbar } from '../hooks/useSnackbar'
 import { selectCourierCityId, useCourierStore } from '../store/courierStore'
 import { useOrdersStore } from '../store/ordersStore'
@@ -27,7 +28,6 @@ function isProblemOrder(order: Order): boolean {
 
 export function OrdersPage() {
   const navigate = useNavigate()
-  const { modal } = App.useApp()
   const { showError } = useSnackbar()
 
   const setMode = useOrdersStore((state) => state.setMode)
@@ -58,7 +58,7 @@ export function OrdersPage() {
   const isShiftLoading = useShiftsStore((state) => state.isLoading)
   const loadShifts = useShiftsStore((state) => state.loadShifts)
   const openShift = useShiftsStore((state) => state.openShift)
-  const closeShift = useShiftsStore((state) => state.closeShift)
+  const { requestCloseShift, isChecking: isCheckingOrders } = useCloseShiftFlow()
 
   const [tab, setTab] = useState<OrdersTab>(() => {
     const persisted = useOrdersStore.getState().orders
@@ -206,7 +206,7 @@ export function OrdersPage() {
   }
 
   const handleShiftToggle = (): void => {
-    if (isShiftLoading) {
+    if (isShiftLoading || isCheckingOrders) {
       return
     }
 
@@ -219,19 +219,12 @@ export function OrdersPage() {
       return
     }
 
-    modal.confirm({
-      title: 'Закрыть смену?',
-      content: 'Закройте смену, когда закончили работу. Открыть её снова можно здесь же.',
-      okText: 'Закрыть смену',
-      cancelText: 'Остаться',
-      centered: true,
-      onOk: async () => {
-        try {
-          await closeShift()
-          message.success('Смена закрыта')
-        } catch (error) {
-          showError(useShiftsStore.getState().errorMessage ?? 'Не удалось закрыть смену', { error })
-        }
+    // Переключатель легко задеть, поэтому подтверждаем закрытие и без заказов в пути.
+    void requestCloseShift({
+      confirmWithoutOrders: {
+        title: 'Закрыть смену?',
+        content: 'Закройте смену, когда закончили работу. Открыть её снова можно здесь же.',
+        cancelText: 'Остаться',
       },
     })
   }
@@ -248,7 +241,7 @@ export function OrdersPage() {
             role="switch"
             aria-checked={Boolean(activeShift)}
             className="shift-switch"
-            disabled={isShiftLoading}
+            disabled={isShiftLoading || isCheckingOrders}
             onClick={handleShiftToggle}
           >
             На смене
@@ -306,7 +299,9 @@ export function OrdersPage() {
         {tab === 'done' ? (
           <p className="list-note">
             {deliveredStats.totalDelivered
-              ? `${deliveredByShiftId ? `За смену № ${deliveredByShiftId}` : 'За месяц'} оплачено ${deliveredStats.totalDelivered} заказов на ${deliveredStats.totalEarnings} ₸`
+              ? `${deliveredByShiftId ? `За смену № ${deliveredByShiftId}` : 'За месяц'} оплачено ${deliveredStats.totalDelivered} заказов на ${deliveredStats.totalEarnings} ₸${
+                  deliveredStats.totalTips ? `, из них чаевые ${deliveredStats.totalTips} ₸` : ''
+                }`
               : deliveredByShiftId
                 ? `За смену № ${deliveredByShiftId} оплаченных заказов нет`
                 : 'За текущий месяц доставленных заказов нет'}

@@ -134,6 +134,7 @@ function mapBackendOrder(item: BackendDeliveryOrder): Order {
     statusCode,
     statusName,
     deliveryPrice: item.delivery_price,
+    courierTips: item.courier_tips,
     totalCost: item.total_cost,
     deliveryAddressName: item.delivery_address?.name,
     deliveryAddressCoordinates: item.delivery_address?.coordinates,
@@ -159,6 +160,36 @@ export async function getOrders(page = 1, limit = 20): Promise<{ orders: Order[]
     orders: response.data.data.orders.map(mapBackendOrder),
     pagination: response.data.data.pagination,
   }
+}
+
+/** Статусы «в пути» у курьера: 3 «Доставляется» и 31 «Курьер рядом» (ждём код). */
+const IN_DELIVERY_STATUS_CODES = [3, 31]
+
+/**
+ * Заказы курьера, которые сейчас в доставке. Фильтр по статусу на сервере, поэтому
+ * не зависит от того, сколько заказов уместилось в первую страницу «моих доставок».
+ */
+export async function getOrdersInDelivery(): Promise<Order[]> {
+  const pages = await Promise.all(
+    IN_DELIVERY_STATUS_CODES.map((status) =>
+      apiClient.get<ApiResponse<MyDeliveriesData>>('/courier/orders/my-deliveries', {
+        params: { page: 1, limit: 100, status },
+      }),
+    ),
+  )
+
+  const seen: Record<string, true> = {}
+  const result: Order[] = []
+  for (const response of pages) {
+    for (const item of response.data.data.orders) {
+      const order = mapBackendOrder(item)
+      if (!seen[order.id]) {
+        seen[order.id] = true
+        result.push(order)
+      }
+    }
+  }
+  return result
 }
 
 export async function getAvailableOrders(

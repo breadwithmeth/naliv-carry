@@ -9,8 +9,16 @@ import type {
   CourierProfileInfo,
   CourierProfileUpdatePayload,
   BackendShiftPaymentReportData,
+  BackendShiftDocument,
+  BackendShiftDocumentSummary,
+  BackendShiftDocumentTotals,
   ShiftActionData,
+  ShiftDocument,
+  ShiftDocumentSummary,
+  ShiftDocumentTotals,
+  ShiftDocumentsListData,
   ShiftPaymentReportData,
+  StopShiftResult,
   ShiftsListData,
   CourierShift,
   SaveCourierLocationBody,
@@ -148,9 +156,172 @@ export async function startShift(): Promise<ShiftActionData> {
   return response.data.data
 }
 
-export async function stopShift(): Promise<ShiftActionData> {
-  const response = await apiClient.post<ApiResponse<ShiftActionData>>('/courier/shifts/stop')
-  return response.data.data
+export async function stopShift(): Promise<StopShiftResult> {
+  const response = await apiClient.post<ApiResponse<{ document?: BackendShiftDocument | null }>>('/courier/shifts/stop')
+  const source = response.data.data
+  let document: ShiftDocument | null = null
+  if (source && source.document) {
+    try {
+      document = normalizeShiftDocument(source.document)
+    } catch {
+      // Смена закрыта, документ откроется из списка.
+      document = null
+    }
+  }
+
+  return {
+    document,
+    message: typeof response.data.message === 'string' && response.data.message.trim() ? response.data.message : null,
+  }
+}
+
+function toNumber(value: unknown, fallback = 0): number {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+function toOptionalNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') {
+    return null
+  }
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function toOptionalString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+function normalizeShiftDocumentTotals(totals: BackendShiftDocumentTotals | null | undefined): ShiftDocumentTotals {
+  const source = totals ?? {}
+  const payoutTotal = toNumber(source.payout_total)
+  const cashAmount = toNumber(source.cash_amount)
+  const offset = toNumber(source.offset, cashAmount - payoutTotal)
+
+  return {
+    ordersCount: toNumber(source.orders_count),
+    deliveredOrders: toNumber(source.delivered_orders),
+    creditedCancellations: toNumber(source.credited_cancellations),
+    autoClosedOrders: toNumber(source.auto_closed_orders),
+    deliveryEarnings: toNumber(source.delivery_earnings),
+    tipsAmount: toNumber(source.tips_amount),
+    payoutTotal,
+    cashOrdersCount: toNumber(source.cash_orders_count),
+    cashAmount,
+    offset,
+    courierToDeposit: toNumber(source.courier_to_deposit, Math.max(offset, 0)),
+    companyToPay: toNumber(source.company_to_pay, Math.max(-offset, 0)),
+  }
+}
+
+function normalizeShiftDocumentSummary(source: BackendShiftDocumentSummary): ShiftDocumentSummary {
+  const documentId = toOptionalNumber(source.document_id)
+  if (documentId === null) {
+    throw new Error('Документ смены без идентификатора')
+  }
+
+  const sequence = toNumber(source.sequence)
+
+  return {
+    documentId,
+    title: toOptionalString(source.title) ?? `Документ смены № ${documentId}`,
+    shiftId: toOptionalNumber(source.shift_id),
+    courierName: toOptionalString(source.courier?.name),
+    sequence,
+    isSupplement: typeof source.is_supplement === 'boolean' ? source.is_supplement : sequence > 0,
+    shiftStartedAt: toOptionalString(source.shift_started_at),
+    shiftEndedAt: toOptionalString(source.shift_ended_at),
+    createdAt: toOptionalString(source.created_at),
+    totals: normalizeShiftDocumentTotals(source.totals),
+    pendingOrdersCount: toNumber(source.pending_orders_count),
+  }
+}
+
+function normalizeShiftDocument(source: BackendShiftDocument): ShiftDocument {
+  const pendingOrders = (source.pending_orders ?? []).map((item) => ({
+    orderId: toNumber(item.order_id),
+    businessName: toOptionalString(item.business_name),
+    status: toOptionalNumber(item.status),
+    statusName: toOptionalString(item.status_name),
+  }))
+  const summary = normalizeShiftDocumentSummary(source)
+
+  return {
+    ...summary,
+    pendingOrdersCount: source.pending_orders ? pendingOrders.length : summary.pendingOrdersCount,
+    orders: (source.orders ?? []).map((item) => ({
+      orderId: toNumber(item.order_id),
+      businessName: toOptionalString(item.business_name),
+      status: toOptionalNumber(item.status),
+      statusName: toOptionalString(item.status_name),
+      paymentType: toOptionalString(item.payment_type),
+      isCash: item.is_cash === true,
+      deliveryPay: toNumber(item.delivery_pay),
+      tips: toNumber(item.tips),
+      payout: toNumber(item.payout),
+      cashAmount: toNumber(item.cash_amount),
+      autoClosed: item.auto_closed === true,
+    })),
+    pendingOrders,
+    relatedDocuments: (source.related_documents ?? []).flatMap((item) => {
+      const documentId = toOptionalNumber(item.document_id)
+      return documentId === null
+        ? []
+        : [
+            {
+              documentId,
+              title: toOptionalString(item.title) ?? `Документ смены № ${documentId}`,
+              createdAt: toOptionalString(item.created_at),
+            },
+          ]
+    }),
+  }
+}
+
+interface ShiftDocumentsQuery {
+  shiftId?: number
+  page?: number
+  limit?: number
+}
+
+export async function getShiftDocuments(query: ShiftDocumentsQuery = {}): Promise<ShiftDocumentsListData> {
+  const { shiftId, page = 1, limit = 20 } = query
+  const response = await apiClient.get<
+    ApiResponse<{
+      documents?: BackendShiftDocumentSummary[]
+      pagination?: Partial<ShiftDocumentsListData['pagination']>
+    }>
+  >('/courier/shift-documents', {
+    params: shiftId !== undefined ? { shift_id: shiftId, page, limit } : { page, limit },
+  })
+
+  const source = response.data.data
+  const documents = (source.documents ?? []).flatMap((item) => {
+    try {
+      return [normalizeShiftDocumentSummary(item)]
+    } catch {
+      return []
+    }
+  })
+  const total = toNumber(source.pagination?.total, documents.length)
+  const resolvedLimit = toNumber(source.pagination?.limit, limit)
+
+  return {
+    documents,
+    pagination: {
+      page: toNumber(source.pagination?.page, page),
+      limit: resolvedLimit,
+      total,
+      totalPages: toNumber(source.pagination?.totalPages, resolvedLimit > 0 ? Math.ceil(total / resolvedLimit) : 1),
+    },
+  }
+}
+
+export async function getShiftDocument(documentId: number | string): Promise<ShiftDocument> {
+  const response = await apiClient.get<ApiResponse<{ document: BackendShiftDocument }>>(
+    `/courier/shift-documents/${encodeURIComponent(String(documentId))}`,
+  )
+  return normalizeShiftDocument(response.data.data.document)
 }
 
 // Бэкенд отдаёт id/employeeId числами и дублирует поля в snake_case

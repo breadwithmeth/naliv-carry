@@ -53,7 +53,13 @@ export function useTelegramMiniApp(): void {
   }, [])
 }
 
-const NESTED_ROUTE_PATTERNS = [/^\/orders\/[^/]+$/, /^\/map$/, /^\/profile$/, /^\/shifts\/payment-report$/]
+const NESTED_ROUTE_PATTERNS = [
+  /^\/orders\/[^/]+$/,
+  /^\/map$/,
+  /^\/profile$/,
+  /^\/shifts\/payment-report$/,
+  /^\/shifts\/documents(\/[^/]+)?$/,
+]
 
 /** Show Telegram's in-app back button on nested routes; otherwise the swipe
  * gesture / hardware back closes the whole Mini App and it looks like a crash. */
