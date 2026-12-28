@@ -261,6 +261,8 @@ export interface CourierEmployee {
   workforce_employee_id?: string
   telegram_user_id?: string
   telegram_username?: string | null
+  /** Особые права в приложении, например shift_settlements — расчёт по сменам всех курьеров. */
+  permissions?: string[]
 }
 
 export interface CourierProfileData {
@@ -762,4 +764,74 @@ export interface BackendOrderDetailsData {
     items?: BackendOrderItem[]
     cost_summary?: BackendOrderCostSummary
   }
+}
+
+// ---------------------------------------------------------------------------
+// Расчёт по сменам всех курьеров (право shift_settlements)
+// ---------------------------------------------------------------------------
+
+/** open — идёт; fixed — всё закреплено; pending_orders — есть незавершённые заказы;
+ *  awaiting_document — закрыта, документ ещё формируется; legacy — до введения документов. */
+export type TeamShiftSettlementState = 'open' | 'fixed' | 'pending_orders' | 'awaiting_document' | 'legacy'
+
+export interface TeamCourierRef {
+  courierId: number
+  name: string | null
+}
+
+export interface TeamShiftRow {
+  shiftId: number
+  courier: TeamCourierRef
+  startedAt: string | null
+  endedAt: string | null
+  isOpen: boolean
+  durationMinutes: number
+  documentsCount: number
+  pendingOrdersCount: number
+  settlementState: TeamShiftSettlementState
+  /** null — документа ещё нет */
+  totals: ShiftDocumentTotals | null
+}
+
+export interface TeamShiftsListData {
+  shifts: TeamShiftRow[]
+  page: number
+  totalPages: number
+  total: number
+}
+
+export interface TeamCourierSummary {
+  courier: TeamCourierRef
+  shiftsCount: number
+  openShifts: number
+  shiftsWithoutDocuments: number
+  workedMinutes: number
+  totals: ShiftDocumentTotals
+  bonuses: number
+  deductions: number
+  netPayout: number
+}
+
+export interface TeamShiftsSummaryData {
+  couriers: TeamCourierSummary[]
+  totals: ShiftDocumentTotals & { shiftsCount: number; workedMinutes: number; netPayout: number }
+}
+
+export interface TeamShiftReport {
+  shiftId: number
+  courier: TeamCourierRef
+  startedAt: string | null
+  endedAt: string | null
+  isOpen: boolean
+  durationMinutes: number
+  settlementState: TeamShiftSettlementState
+  fixedTotals: ShiftDocumentTotals
+  expectedTotals: ShiftDocumentTotals
+  /** Заказы, ещё не закреплённые документом; null — всё закреплено */
+  preview: {
+    totals: ShiftDocumentTotals
+    orders: ShiftDocumentOrder[]
+    pendingOrders: ShiftDocumentPendingOrder[]
+  } | null
+  documents: ShiftDocument[]
 }

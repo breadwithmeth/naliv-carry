@@ -192,7 +192,7 @@ function toOptionalString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null
 }
 
-function normalizeShiftDocumentTotals(totals: BackendShiftDocumentTotals | null | undefined): ShiftDocumentTotals {
+export function normalizeShiftDocumentTotals(totals: BackendShiftDocumentTotals | null | undefined): ShiftDocumentTotals {
   const source = totals ?? {}
   const payoutTotal = toNumber(source.payout_total)
   const cashAmount = toNumber(source.cash_amount)
@@ -237,7 +237,7 @@ function normalizeShiftDocumentSummary(source: BackendShiftDocumentSummary): Shi
   }
 }
 
-function normalizeShiftDocument(source: BackendShiftDocument): ShiftDocument {
+export function normalizeShiftDocument(source: BackendShiftDocument): ShiftDocument {
   const pendingOrders = (source.pending_orders ?? []).map((item) => ({
     orderId: toNumber(item.order_id),
     businessName: toOptionalString(item.business_name),

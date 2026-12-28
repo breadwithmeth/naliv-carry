@@ -28,6 +28,8 @@ const ShiftDocumentsPage = lazy(() =>
   import('../pages/ShiftDocumentsPage').then((m) => ({ default: m.ShiftDocumentsPage })),
 )
 const ShiftsPage = lazy(() => import('../pages/ShiftsPage').then((m) => ({ default: m.ShiftsPage })))
+const TeamShiftsPage = lazy(() => import('../pages/TeamShiftsPage').then((m) => ({ default: m.TeamShiftsPage })))
+const TeamShiftPage = lazy(() => import('../pages/TeamShiftPage').then((m) => ({ default: m.TeamShiftPage })))
 
 function RouteFallback() {
   return (
@@ -148,6 +150,26 @@ export function AppRouter() {
             <ProtectedRoute>
               <CourierLayout>
                 <ShiftDocumentPage />
+              </CourierLayout>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/team/shifts"
+          element={
+            <ProtectedRoute>
+              <CourierLayout>
+                <TeamShiftsPage />
+              </CourierLayout>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/team/shifts/:shiftId"
+          element={
+            <ProtectedRoute>
+              <CourierLayout>
+                <TeamShiftPage />
               </CourierLayout>
             </ProtectedRoute>
           }

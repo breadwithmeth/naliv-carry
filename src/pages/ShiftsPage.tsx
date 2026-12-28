@@ -1,8 +1,10 @@
 import { Button, Spin, message } from 'antd'
-import { FileTextOutlined, RightOutlined } from '@ant-design/icons'
+import { FileTextOutlined, RightOutlined, TeamOutlined } from '@ant-design/icons'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { SHIFT_SETTLEMENTS_PERMISSION } from '../api/teamShiftsApi'
 import { useCloseShiftFlow } from '../hooks/useCloseShiftFlow'
+import { useCourierPermission } from '../hooks/useCourierPermission'
 import { useSnackbar } from '../hooks/useSnackbar'
 import { useShiftsStore } from '../store/shiftsStore'
 import type { CourierShift } from '../types/models'
@@ -50,6 +52,7 @@ function isShiftInPeriod(shift: CourierShift, periodStartMs: number): boolean {
 
 export function ShiftsPage() {
   const navigate = useNavigate()
+  const canSeeTeamShifts = useCourierPermission(SHIFT_SETTLEMENTS_PERMISSION) === true
   const shifts = useShiftsStore((state) => state.shifts)
   const activeShift = useShiftsStore((state) => state.activeShift)
   const shiftSummaries = useShiftsStore((state) => state.summaries)
@@ -178,6 +181,16 @@ export function ShiftsPage() {
           >
             Документы смен
           </Button>
+          {canSeeTeamShifts ? (
+            <Button
+              block
+              className="touch-action secondary-action"
+              icon={<TeamOutlined />}
+              onClick={() => navigate('/team/shifts')}
+            >
+              Расчёт по курьерам
+            </Button>
+          ) : null}
         </div>
       </section>
 
