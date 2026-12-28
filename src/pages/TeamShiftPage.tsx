@@ -166,7 +166,8 @@ export function TeamShiftPage() {
         <h1 className="page-title">{report ? report.courier.name ?? `Курьер ${report.courier.courierId}` : 'Расчёт по смене'}</h1>
         {report ? (
           <p className="page-sub num">
-            {formatShiftPeriod(report.startedAt, report.endedAt)} · {formatWorked(report.durationMinutes)}
+            {report.isOpen ? `${formatLocalDateTime(report.startedAt, '—')} – сейчас` : formatShiftPeriod(report.startedAt, report.endedAt)} ·{' '}
+            {formatWorked(report.durationMinutes)}
             {stateInfo ? (
               <>
                 {' · '}
